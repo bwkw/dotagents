@@ -1,0 +1,1 @@
+../../_shared/business-event.md

@@ -12,7 +12,7 @@ REFERENCE="$REPO/skills/da-review/reference/overview-artifact.md"
 require() {
   local file="$1" pattern="$2" explanation="$3"
   if ! grep -qF -- "$pattern" "$file"; then
-    printf 'da-review の概要ページの指示が欠けている: %s\n' "$explanation" >&2
+    printf 'レビュー手順に欠落があります: %s\n' "$explanation" >&2
     exit 1
   fi
 }
@@ -52,3 +52,23 @@ for caller in skills/da-plan/SKILL.md skills/da-pr/reference/body.md skills/da-r
 done
 require "$REPO/skills/x-present/SKILL.md" 'reference/architecture.md' "設計・構成図専用の手順"
 require "$REPO/skills/x-present/reference/architecture.md" 'PNG' "読者が開ける画像"
+
+# 単層の簡略版は通常版を開かない。設計を含む各入口から同じ手順と事例集を読めること。
+for skill in da-review x-review-backend x-review-frontend x-review-infra; do
+  refs="$REPO/skills/$skill/reference"
+  if [[ "$skill" == da-review ]]; then
+    routes=(design-checklist.md)
+  else
+    routes=(review-process.md review-process-brief.md)
+  fi
+  for route in "${routes[@]}"; do
+    require "$refs/$route" 'business-event.md' "$skill/$route の業務イベントの参照"
+  done
+  [[ "$refs/business-event.md" -ef "$REPO/skills/_shared/business-event.md" &&
+     "$refs/hr-cases.md" -ef "$REPO/skills/da-review/reference/hr-cases.md" ]] || {
+    printf '%s から業務イベントの手順または事例集を開けません\n' "$skill" >&2
+    exit 1
+  }
+  require "$refs/business-event.md" 'hr-cases.md' "人事・労務の事例への経路"
+done
+printf '✓ 設計・通常版・簡略版から業務イベントの手順と事例集を参照できます\n'
