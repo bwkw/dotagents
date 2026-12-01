@@ -27,10 +27,16 @@ jobs:
           node -v
           bash --version | head -1
 
+      # `.node-version` が同じメジャーなら、`shell` の両ジョブが同じメジャーで全チェックを済ませている。
+      # そのときは高速レーンだけにし、メジャーが離れたら全チェックに戻す（下限を確かめる意味が戻るため）。
       - name: 対応を謳う最古の node で全チェック
         run: |
           node --check scripts/lib/merge-settings.mjs
-          ./scripts/check.sh
+          if [ "$(cut -d. -f1 .node-version)" = "$(node -p 'process.versions.node.split(".")[0]')" ]; then
+            ./scripts/check.sh --fast
+          else
+            ./scripts/check.sh
+          fi
 
   # シェルスクリプトの振る舞いを両 OS で確かめる。Linux で通って macOS（bash 3.2）で落ちる bash 4 構文と、
   # BSD で動いて GNU coreutils で落ちる `mktemp -t` の書き方は、片方の OS だけでは捕まらない。
@@ -212,12 +218,18 @@ jobs:
             }
             const gating = (p.checks || []).filter((c) => c.gate);
             if (!gating.length) { console.error("::error::ゲートになるチェックが無い"); process.exit(1); }
+            // check.sh の段と同じコマンドは `shell` の両ジョブがクリーンなチェックアウトで走らせているので、
+            // ここで同じスイートをもう一度回さない（重いスイートの 2 回目が、このジョブの時間のほとんどだった）。
+            // 全部が段として載っていることは `gate-covers-check-sh` が確かめる。
+            const checkSh = require("fs").readFileSync("scripts/check.sh", "utf8");
+            const coveredByCheckSh = (cmd) => checkSh.split("\n").some((l) => /^\s*step /.test(l) && l.includes(cmd));
             let bad = 0;
             for (const c of gating) {
               if (!c.agent_may_run) {
                 if (!c.delegate_reason) { console.error(`::error::${c.id}: 理由なしで委譲されている`); bad = 1; }
                 continue;
               }
+              if (coveredByCheckSh(c.cmd)) { console.log("skip " + c.id + "（check.sh の段として shell ジョブで実行済み）"); continue; }
               try { execSync(c.cmd, { stdio: "pipe" }); console.log("pass " + c.id); }
               catch (e) { console.error(`::error::プロファイルのチェック "${c.id}" がクリーンなチェックアウトで落ちる`); bad = 1; }
             }
