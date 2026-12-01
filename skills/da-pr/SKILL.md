@@ -24,7 +24,7 @@ metadata:
 
 | 目的 | この時だけ読むファイル | 出力・操作 |
 |---|---|---|
-| 単一 PR のタイトル・本文を書く、既存本文を更新する | `${CLAUDE_SKILL_DIR}/reference/body.md`、`${CLAUDE_SKILL_DIR}/reference/pr-template.md` | 小さい変更は 2〜3 行。構造が変わる時は確認箇所や図を添える。本文だけの更新指示ならタイトルを維持する |
+| 単一 PR のタイトル・本文を書く、既存本文を更新する | `${CLAUDE_SKILL_DIR}/reference/body.md`、`${CLAUDE_SKILL_DIR}/reference/pr-template.md` | 小さい変更は 2〜3 行。画面が変わる時は変更前・変更後の画面、構造が変わる時は図を `gh pr edit --attach` で添える。手元で画面を確かめた時は動作確認の節にスクリーンショットを置く。本文だけの更新指示ならタイトルを維持する |
 | 1 件以上の PR で Greptile に頼むことを決める、依頼文を投稿する | `${CLAUDE_SKILL_DIR}/reference/greptile.md` | PR ごとに優先度と依頼文を示す。投稿指示があれば指定された PR に各 1 コメント |
 
 ## 根拠の扱い

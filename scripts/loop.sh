@@ -430,9 +430,11 @@ claude_round() { # <prompt> [インラインのスキーマ JSON] [この周だ�
   pid=$!
   t=0
   ROUND_TIMED_OUT=0
-  while (( t < ROUND_TIMEOUT * 5 )); do
+  # 0.05 秒ごとに見る。周が終わってから気付くまでの待ちは、周ごとに最大でこの間隔だけ積み上がる（テストの
+  # 偽の周は即座に返るので、0.2 秒刻みでは 1 run に 1 秒以上をこの待ちだけで使っていた）。
+  while (( t < ROUND_TIMEOUT * 20 )); do
     kill -0 "$pid" 2>/dev/null || break
-    sleep 0.2
+    sleep 0.05
     t=$((t + 1))
   done
   if kill -0 "$pid" 2>/dev/null; then
