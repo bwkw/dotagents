@@ -1,4 +1,4 @@
-/* PR・設計の図（1 枚の HTML）の共通の見た目。ADR の要約図（figure.mjs の CSS）と同じ配色にそろえる。
+/* PR・設計の図（1 枚の HTML）の共通の見た目。
    使える部品：.box（箱）、.tag（札）、色 .red / .amber / .green / .blue、.arrow（矢印）、.note（注記）、code */
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif;background:#fff;color:#1f2933;width:1200px;padding:32px 40px}
