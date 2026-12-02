@@ -3,6 +3,7 @@
 #
 #   scripts/check.sh          全部を実行
 #   scripts/check.sh --fast   振る舞いのスイートを飛ばす（構文と lint だけ）
+#   scripts/check.sh --ci <比較元 SHA>   PR テンプレートだけの差分ではループ検査を省く
 #
 # 検査器が複数あるのは、確かめる対象も落ちる理由も違うため。覚えるものを 1 つにするためにこれがある。
 
@@ -121,7 +122,12 @@ if (( ! FAST )); then
   step "検証の固定課題と故障注入" ./scripts/test-verification-evidence.sh
   step "lint-hook と lint の範囲" ./scripts/test-lint-hook.sh
   step "インストーラの振る舞い"      ./scripts/test-setup.sh
-  step "ループ駆動の振る舞い"    ./scripts/test-loop.sh
+  step "CI がループ検査を省く差分の判定" node scripts/test-ci-loop.mjs
+  if [[ "${1:-}" == "--ci" ]] && bash scripts/lib/pr-templates-only.sh "${2:-}"; then
+    echo "省略: ループ駆動の振る舞い（PR テンプレートのみ変更）"
+  else
+    step "ループ駆動の振る舞い"    ./scripts/test-loop.sh
+  fi
   step "人の入力を待たない" ./scripts/test-non-interactive.sh
 
   tree_clean() { [[ "$(git status --porcelain 2>/dev/null)" == "$tree_before" ]]; }

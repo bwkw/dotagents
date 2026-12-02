@@ -193,6 +193,14 @@
       ]
     },
     {
+      "id": "ci-loop-selection",
+      "cmd": "node scripts/test-ci-loop.mjs",
+      "gate": true,
+      "agent_may_run": true,
+      "scope": "all",
+      "paths": [".github/workflows/ci.yml", "scripts/check.sh", "scripts/lib/pr-templates-only.sh", "scripts/test-ci-loop.mjs"]
+    },
+    {
       "id": "loop-tests",
       "cmd": "./scripts/test-loop.sh",
       "gate": true,
