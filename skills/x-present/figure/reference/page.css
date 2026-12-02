@@ -1,0 +1,15 @@
+/* PR・設計の図（1 枚の HTML）の共通の見た目。
+   使える部品：.box（箱）、.tag（札）、色 .red / .amber / .green / .blue、.arrow（矢印）、.note（注記）、code */
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif;background:#fff;color:#1f2933;width:1200px;padding:32px 40px}
+h1{font-size:24px;font-weight:700;line-height:1.4;margin-bottom:22px}
+.box{border:2px solid #9aa5b1;border-radius:10px;padding:12px 16px;background:#f5f7fa;font-size:17px;line-height:1.5;overflow:hidden}
+.box b{display:block;font-size:18px;margin-bottom:4px}
+.tag{display:inline-block;font-size:14px;font-weight:700;border-radius:6px;padding:2px 8px;margin-bottom:6px;color:#fff;background:#52606d}
+.red{border-color:#c62828;background:#fdecea}.red .tag{background:#c62828}
+.amber{border-color:#b26a00;background:#fff4e0}.amber .tag{background:#b26a00}
+.green{border-color:#2e7d32;background:#e8f5e9}.green .tag{background:#2e7d32}
+.blue{border-color:#1565c0;background:#e8f0fe}.blue .tag{background:#1565c0}
+.arrow{font-size:28px;color:#52606d;text-align:center;line-height:1}
+.note{font-size:15px;color:#3e4c59;margin-top:18px;line-height:1.6}
+code{font-family:"SF Mono",Menlo,monospace;font-size:14px;background:#eef2f6;padding:1px 4px;border-radius:4px}

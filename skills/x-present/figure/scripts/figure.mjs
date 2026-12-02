@@ -3,6 +3,7 @@
 //   node figure.mjs check <figure.json>        定義の形だけ検査する（依存パッケージ不要）
 //   node figure.mjs html  <figure.json> <out.html>   HTML を書く（依存パッケージ不要）
 //   node figure.mjs build <figure.json> <out.png>    HTML と PNG を書き、文字があふれていたら失敗する
+//   node figure.mjs shot  <page.html> <out.png>      PR・設計の図（reference/page.css を使う HTML）を PNG にし、文字があふれていたら失敗する
 // 定義の書き方は reference/figure-format.md。出力はすべて引数で指定した場所に書く。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -224,6 +225,27 @@ async function build(f, html, png) {
   } finally { await browser.close(); }
 }
 
+// PR・設計の図は 1 枚の HTML に reference/page.css の部品で描く。幅は page.css の body で決まり、高さは中身で決まる
+async function shot(html, png) {
+  if (!fs.existsSync(path.join(DEPS, 'node_modules', 'playwright'))) {
+    console.error(`依存が無い。先に: node ${path.join(HERE, 'figure.mjs')} setup`); process.exit(1);
+  }
+  const { chromium } = createRequire(path.join(DEPS, 'package.json'))('playwright');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1200, height: 200 }, deviceScaleFactor: 2 });
+    await page.goto('file://' + path.resolve(html));
+    const over = await page.evaluate(() => [...document.querySelectorAll('.box, .note, h1')]
+      .filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)
+      .map((e) => e.textContent.trim().slice(0, 40)));
+    await page.screenshot({ path: png, fullPage: true });
+    if (over.length) {
+      console.error(`文字が枠からあふれた（${png} は確認用に書いた）:\n- ` + over.join('\n- '));
+      process.exit(3);
+    }
+  } finally { await browser.close(); }
+}
+
 function setup() {
   fs.mkdirSync(DEPS, { recursive: true });
   for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(HERE, '..', f), path.join(DEPS, f));
@@ -237,8 +259,12 @@ function setup() {
 if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [cmd, file, out] = process.argv.slice(2);
   if (cmd === 'setup') setup();
-  else if (!['check', 'html', 'build'].includes(cmd) || !file || (cmd !== 'check' && !out)) {
-    console.error('usage: node figure.mjs <setup | check <figure.json> | html <figure.json> <out.html> | build <figure.json> <out.png>>');
+  else if (cmd === 'shot') {
+    if (!file || !out) { console.error('usage: node figure.mjs shot <page.html> <out.png>'); process.exit(1); }
+    await shot(file, out);
+    console.log('ok', out);
+  } else if (!['check', 'html', 'build'].includes(cmd) || !file || (cmd !== 'check' && !out)) {
+    console.error('usage: node figure.mjs <setup | check <figure.json> | html <figure.json> <out.html> | build <figure.json> <out.png> | shot <page.html> <out.png>>');
     process.exit(1);
   } else {
     const f = load(file);
