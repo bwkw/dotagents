@@ -102,6 +102,11 @@ expect_reject compare-many-rows "{\"title\":\"x\",${sum},\"compare\":{\"title\":
 long31="$(printf 'あ%.0s' {1..31})"
 expect_reject compare-long-cell "{\"title\":\"x\",${sum},\"compare\":{\"title\":\"t\",\"head\":[\"a\"],\"rows\":[[\"${long31}\"]]},\"cards\":[$ok_card]}" '30 字まで'
 
+# PR・設計の図の見本は共通の見た目（page.css）を使い、shot は引数が足りなければ黙って成功しない
+PAGE="$REPO/skills/x-present/figure/reference/example-page.html"
+grep -q 'href="page.css"' "$PAGE" || { echo 'PR の図の見本が page.css を読んでいない' >&2; exit 1; }
+if node "$FIG" shot >/dev/null 2>&1; then echo 'shot が引数なしで成功した' >&2; exit 1; fi
+
 # 書き出しは依存がある時だけ確かめる
 DEPS="${DA_ADR_FIGURE_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/da-adr-figure}"
 if [[ -d "$DEPS/node_modules/playwright" ]]; then
@@ -114,6 +119,16 @@ if [[ -d "$DEPS/node_modules/playwright" ]]; then
     echo 'build が文字のあふれた図を成功扱いにした' >&2; exit 1
   fi
   [[ "$out" == *'あふれ'* ]] || { printf 'build のあふれの報告が違う:\n%s\n' "$out" >&2; exit 1; }
+
+  cp "$REPO/skills/x-present/figure/reference/page.css" "$TMP/page.css"
+  cp "$PAGE" "$TMP/page.html"
+  node "$FIG" shot "$TMP/page.html" "$TMP/page.png" >/dev/null
+  [[ -s "$TMP/page.png" ]] || { echo 'shot が PNG を書かなかった' >&2; exit 1; }
+  printf '%s\n' "<!doctype html><html lang=\"ja\"><head><meta charset=\"utf-8\"><link rel=\"stylesheet\" href=\"page.css\"></head><body><div class=\"box\" style=\"height:40px;white-space:nowrap\">${long}</div></body></html>" > "$TMP/page-overflow.html"
+  if out="$(node "$FIG" shot "$TMP/page-overflow.html" "$TMP/page-overflow.png" 2>&1)"; then
+    echo 'shot が文字のあふれた図を成功扱いにした' >&2; exit 1
+  fi
+  [[ "$out" == *'あふれ'* ]] || { printf 'shot のあふれの報告が違う:\n%s\n' "$out" >&2; exit 1; }
 else
   echo "skip: 書き出しの検査（依存が無い: ${DEPS}）"
 fi
