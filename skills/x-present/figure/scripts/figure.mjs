@@ -21,7 +21,7 @@ const TAGS = {
 };
 const REQUIRED_TAGS = ['決定', 'なぜ'];
 // 図は判断ごとに決定と一番強い理由だけを載せ、細部は ADR に任せる。上限を超えたら削る（枠を広げない）
-const LIMIT = { summary: 3, summaryText: 80, cards: 10, cardTitle: 50, text: 70, points: 1, point: 70, alts: 1, altName: 25, altResult: 60, tables: 1, tableRows: 3, cell: 30, sub: 30 };
+const LIMIT = { summary: 3, summaryText: 80, cards: 10, cardTitle: 50, text: 70, points: 1, point: 70, alts: 1, altName: 25, altResult: 60, tables: 1, tableRows: 3, cell: 30, sub: 30, compareRows: 4 };
 const len = (s) => String(s ?? '').replace(/`|\*\*/g, '').length;
 
 export function validate(f) {
@@ -40,6 +40,18 @@ export function validate(f) {
     for (const row of s.rows ?? []) for (const item of row) for (const b of [item].flat()) {
       if (!str(b?.name)) bad.push(`overview.stages[${i}] に name の無い箱がある`);
       if (b?.sub) over(`overview.stages[${i}] の「${b.name}」の sub`, b.sub, LIMIT.sub, '箱の補足');
+    }
+  }
+  if (f?.compare !== undefined) {
+    const { title, head, rows } = f.compare ?? {};
+    if (!str(title)) bad.push('compare.title が無い（何を比べた表かを書く）');
+    if (!Array.isArray(head) || !head.length || !Array.isArray(rows) || !rows.length) bad.push('compare に head か rows が無い');
+    else {
+      if (rows.length > LIMIT.compareRows) bad.push(`compare が ${rows.length} 行（${LIMIT.compareRows} 行まで。比べた選択肢だけを載せる）`);
+      for (const [k, r] of rows.entries()) {
+        if (r.length !== head.length) bad.push(`compare.rows[${k}] の列の数が head と違う`);
+        for (const cell of r) over(`compare.rows[${k}]`, cell, LIMIT.cell, '表のセル');
+      }
     }
   }
   if (!Array.isArray(f?.cards) || !f.cards.length) bad.push('cards が空');
@@ -108,7 +120,7 @@ h1 { font-size:38px; font-weight:800; }
 .summary ul { list-style:none; display:flex; flex-direction:column; gap:4px; font-size:17px; font-weight:500; line-height:1.5; color:var(--sub); }
 .summary li.main { font-size:22px; font-weight:800; color:var(--ink); }
 .summary b { color:var(--blue); }
-section.overview { background:#fff; border:2px solid var(--line); border-radius:16px; padding:14px 18px; display:flex; flex-direction:column; gap:10px; }
+section.overview, section.compare { background:#fff; border:2px solid var(--line); border-radius:16px; padding:14px 18px; display:flex; flex-direction:column; gap:10px; }
 h2 { font-size:23px; font-weight:800; }
 .flow { display:flex; gap:10px; align-items:stretch; }
 .stage { flex:1 1 0; min-width:0; border:2px solid var(--line); border-radius:12px; padding:10px; display:flex; flex-direction:column; gap:8px; }
@@ -121,6 +133,7 @@ h2 { font-size:23px; font-weight:800; }
 .box { background:#fff; border:2px solid var(--ink); border-radius:10px; padding:7px 10px; font-size:15px; font-weight:700; text-align:center; line-height:1.3; min-width:0; overflow:hidden; }
 .box.nowrap { white-space:nowrap; }
 .box small { display:block; font-weight:500; font-size:12.5px; color:var(--sub); }
+.compare table.cmp { font-size:16px; }
 .box.store { background:var(--amber-bg); border-color:var(--amber); }
 .box.queue { background:var(--gray-bg); }
 .arrow { font-size:18px; color:var(--sub); font-weight:700; text-align:center; }
@@ -158,12 +171,10 @@ function stage(s, n) {
     + rows.join(s.down ? '<div class="arrow">↓</div>' : '')
     + (s.note ? `<div class="note">${ink(s.note)}</div>` : '') + '</div>';
 }
+const table = (t) => `<table class="cmp"><tr>${t.head.map((c) => `<th>${ink(c)}</th>`).join('')}</tr>`
+  + t.rows.map((r) => `<tr>${r.map((c) => `<td>${ink(c)}</td>`).join('')}</tr>`).join('') + '</table>';
 function part(p) {
-  if (p.table) {
-    const h = p.table.head.map((c) => `<th>${ink(c)}</th>`).join('');
-    const b = p.table.rows.map((r) => `<tr>${r.map((c) => `<td>${ink(c)}</td>`).join('')}</tr>`).join('');
-    return `<table class="cmp"><tr>${h}</tr>${b}</table>`;
-  }
+  if (p.table) return table(p.table);
   let body;
   if (p.tag === 'ボツ案') body = p.alternatives.map((a) => `<div class="alt"><span class="x">✕ ${ink(a.name)}</span> <span class="why">→ ${ink(a.result)}</span></div>`).join('');
   else if (p.points) body = `<ul class="pts">${p.points.map((x) => `<li>${ink(x)}</li>`).join('')}</ul>`;
@@ -177,12 +188,13 @@ export function toHtml(f) {
   const overview = ov ? `<section class="overview"><h2>${ink(ov.title ?? 'アーキテクチャ全体像')}</h2><div class="flow">`
     + ov.stages.map((s, i) => stage(s, i + 1)).join('<div class="big-arrow">→</div>') + '</div>'
     + (ov.aside ? `<div class="aside"><b class="label">${ink(ov.aside.label)}：</b>${ink(ov.aside.text)}</div>` : '') + '</section>' : '';
+  const compare = f.compare ? `<section class="compare"><h2>${ink(f.compare.title)}</h2>${table(f.compare)}</section>` : '';
   const cards = f.cards.map((c, i) => `<div class="card"><h3><span class="num">${esc(c.no ?? i + 1)}</span>${ink(c.title)}</h3>${c.parts.map(part).join('')}</div>`).join('');
   const cols = f.cards.length <= 3 ? f.cards.length : 2;
   return `<!doctype html><html lang="ja"><head><meta charset="utf-8"><title>${esc(f.title)}</title><style>${CSS}</style></head>`
     + `<body style="width:${width}px"><h1>${ink(f.title)}</h1>`
     + `<div class="summary"><span class="label">要約</span><ul>${f.summary.map((l, i) => `<li${i === 0 ? ' class="main"' : ''}>${ink(l)}</li>`).join('')}</ul></div>`
-    + `${overview}<section class="cards" style="grid-template-columns:repeat(${cols},1fr)">${cards}</section></body></html>`;
+    + `${overview}${compare}<section class="cards" style="grid-template-columns:repeat(${cols},1fr)">${cards}</section></body></html>`;
 }
 
 function load(file) {
@@ -201,7 +213,7 @@ async function build(f, html, png) {
   try {
     const page = await browser.newPage({ viewport: { width: f.width ?? 1600, height: 200 }, deviceScaleFactor: 2 });
     await page.goto('file://' + path.resolve(html));
-    const over = await page.evaluate(() => [...document.querySelectorAll('.card, .stage, .box, .summary, h1')]
+    const over = await page.evaluate(() => [...document.querySelectorAll('.card, .stage, .box, .summary, .compare, h1')]
       .filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)
       .map((e) => e.textContent.trim().slice(0, 40)));
     await page.screenshot({ path: png, fullPage: true });
