@@ -87,6 +87,21 @@ numbers="$(grep -oE '<span class="num">[0-9]+</span>' "$TMP/numbered.html" | sed
 [[ "$numbers" == '1,4,7' ]] || { echo "ADR の節番号は 1,4,7、図は $numbers" >&2; exit 1; }
 expect_reject invalid-number "{\"title\":\"x\",${sum},\"cards\":[{\"no\":\"四\",${ok_card#\{}]}" 'cards[0].no'
 
+# 選択肢を同じ観点で比べる表は、全体像とカードの間に 1 つだけ置く
+cmp='"compare":{"title":"3 つの選び方","head":["","届く範囲"],"rows":[["案 A","全組織"],["案 B","1 件"]]}'
+ov='"overview":{"stages":[{"title":"背景","rows":[[{"name":"箱"}]]}]}'
+printf '%s\n' "{\"title\":\"x\",${sum},${ov},${cmp},\"cards\":[$ok_card]}" > "$TMP/compare.json"
+node "$FIG" check "$TMP/compare.json" >/dev/null || { echo 'check が比較表のある定義を弾いた' >&2; exit 1; }
+node "$FIG" html "$TMP/compare.json" "$TMP/compare.html" >/dev/null
+order="$(grep -oE 'class="(overview|compare|cards)"' "$TMP/compare.html" | sed -E 's/class="([a-z]+)"/\1/' | paste -sd, -)"
+[[ "$order" == 'overview,compare,cards' ]] || { echo "比較表の位置が違う: $order" >&2; exit 1; }
+grep -q '<td>全組織</td>' "$TMP/compare.html" || { echo 'html が比較表のセルを載せていない' >&2; exit 1; }
+expect_reject compare-ragged "{\"title\":\"x\",${sum},\"compare\":{\"title\":\"t\",\"head\":[\"a\",\"b\"],\"rows\":[[\"1\"]]},\"cards\":[$ok_card]}" 'compare.rows[0] の列の数'
+expect_reject compare-no-title "{\"title\":\"x\",${sum},\"compare\":{\"head\":[\"a\"],\"rows\":[[\"1\"]]},\"cards\":[$ok_card]}" 'compare.title'
+expect_reject compare-many-rows "{\"title\":\"x\",${sum},\"compare\":{\"title\":\"t\",\"head\":[\"a\"],\"rows\":[[\"1\"],[\"2\"],[\"3\"],[\"4\"],[\"5\"]]},\"cards\":[$ok_card]}" '4 行まで'
+long31="$(printf 'あ%.0s' {1..31})"
+expect_reject compare-long-cell "{\"title\":\"x\",${sum},\"compare\":{\"title\":\"t\",\"head\":[\"a\"],\"rows\":[[\"${long31}\"]]},\"cards\":[$ok_card]}" '30 字まで'
+
 # 書き出しは依存がある時だけ確かめる
 DEPS="${DA_ADR_FIGURE_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/da-adr-figure}"
 if [[ -d "$DEPS/node_modules/playwright" ]]; then
