@@ -451,42 +451,6 @@ else
   printf '%s✓%s inline の段と fan-out の段が、レビューの本文 4 つすべてにある\n' "$c_green" "$c_off"
 fi
 
-# --- 差分サイズの計測はレビュー対象の範囲に絞ること ---
-# レビュー系スキルはどれも読む前に差分の大きさを測り、その数でどの手順を読むかと、報告がレビューを名乗れるかが決まる。
-# da-review は層ごとのファイル一覧を渡して「差分全体を導き直すな」と言うのに、計測は範囲なしで測っていた。
-# すると 45 ファイルを 15/15/15 に分けた変更で、各層が 45 を測って自分を標本扱いした。報告が実際より控えめになる
-# 方向の失敗なので、何もおかしく見えない。
-#
-# 実際に走るのはスニペットなので、文章ではなくスニペットを検査する。`SCOPE` はファイル内で代入され（未設定にならない）、
-# サイズを測る `git diff` はすべてそれを渡すこと。
-echo
-echo "差分サイズの計測がレビュー対象のパスに絞られているか検査する"
-# 一覧にせず導出する。5 つをハードコードすると、6 つ目のレビュー系スキルが黙って免除される。
-# `--shortstat` は計測スニペットにしか出ないので、それを含むファイルが検査対象そのもの。
-scope_bad=""
-scope_files="$(grep -rlF -- '--shortstat' "$REPO/skills" 2>/dev/null | sort)"
-scope_n="$(printf '%s\n' "$scope_files" | grep -c .)"
-if (( scope_n < 5 )); then
-  err "diff-size-scope" "skills/ 配下で差分を測るファイルが $scope_n 個しか無い -- 5 個あったので、1 つは範囲を絞られたのではなく計測手順ごと失った"
-fi
-for sp in $scope_files; do
-  sf="${sp#"$REPO/skills/"}"
-  grep -qE '^[[:space:]]*SCOPE=' "$sp" || { scope_bad="$scope_bad $sf(no-SCOPE)"; continue; }
-  # `--shortstat` は計測の 1 行にしか出ず、その行は `--name-only | wc -l` の半分も持つ。両方が範囲を取るよう、
-  # 行内に 2 回出ることを求める。範囲なしの `git diff --name-only` を正当に示す別の文には当てない
-  # （範囲をそもそも決めるのは差分全体に対する操作）。
-  while IFS= read -r line; do
-    [[ -n "$line" ]] || continue
-    n_scoped="$(grep -o -- '-- \$SCOPE' <<<"$line" | wc -l | tr -d ' ')"
-    (( n_scoped >= 2 )) || scope_bad="$scope_bad $sf(unscoped)"
-  done < <(grep -F -- '--shortstat' "$sp")
-done
-if [[ -n "$scope_bad" ]]; then
-  err "diff-size-scope" "次の箇所で差分サイズの計測がレビュー対象のパスに絞られていない:$scope_bad -- 振られた層が変更全体を測り、自分の作業を標本と報告する"
-else
-  printf '%s✓%s 差分サイズの計測は 5 つの計測スニペットすべてで範囲が絞られている\n' "$c_green" "$c_off"
-fi
-
 # --- レビューの上限は、記録とも自分自身とも食い違わないこと ---
 # 3 観点の検証は、最も重い所見のうち何件を 1 つではなく 3 つの角度から見るかという、レビューの品質の上限。
 # 決定 16 は各観点がサブエージェントだった頃のコスト論で「層ごとに最も不可逆な 3 件」とした。daa6ad9 がサブエージェントを

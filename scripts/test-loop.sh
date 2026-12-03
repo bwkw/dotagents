@@ -801,9 +801,9 @@ grep -q 'すでに赤かった' <<<"$OUT" \
   || ok "run が自分で壊したチェックは、引き継いだものとして免罪されない"
 
 # ---------------------------------------------------------------- ゲートが諦めた
-# 状態ディレクトリは決まっている: <gate>/<リポジトリのルートの basename>/wt/main。ゲートを arm するのは run で
+# 状態ディレクトリは決まっている: <gate>/<リポジトリのルートの basename>/primary。ゲートを arm するのは run で
 # なければならないので、`status --json` から読まずここで名指す。
-plant_verdict() { printf 'mkdir -p "%s/repo/wt/main" && printf "2026-08-11T00:00:00Z\\nred\\nprobe-gate\\n3\\n1\\nclaude\\ntest -f GREEN\\n" > "%s/repo/wt/main/VERDICT"\n' "$GATE" "$GATE"; }
+plant_verdict() { printf 'mkdir -p "%s/repo/primary" && printf "2026-08-11T00:00:00Z\\nred\\nprobe-gate\\n3\\n1\\nclaude\\ntest -f GREEN\\n" > "%s/repo/primary/VERDICT"\n' "$GATE" "$GATE"; }
 
 # `run` の開始時に verdict がすでにあれば止めなければならない。`gate.sh arm` は VERDICT を VERDICT.prev に移して
 # 試行の予算をやり直すので、先に arm する駆動系は、前の作業が検証されていないという記録そのものを消す。
@@ -812,13 +812,13 @@ plant_verdict() { printf 'mkdir -p "%s/repo/wt/main" && printf "2026-08-11T00:00
 setup; measurement 6 1 0 0 0; runloop size "r"
 ( cd "$REPO_DIR" && DOTAGENTS_GATE_DIR="$GATE" bash "$REPO/scripts/gate.sh" arm >/dev/null 2>&1 )
 : > "$FAKE_CLAUDE_DIR/no-worktree"
-printf '2026-08-11T00:00:00Z\nred\nprobe-gate\n3\n1\nclaude\ntest -f GREEN\n' > "$GATE/repo/wt/main/VERDICT"
+printf '2026-08-11T00:00:00Z\nred\nprobe-gate\n3\n1\nclaude\ntest -f GREEN\n' > "$GATE/repo/primary/VERDICT"
 respond implement 1 0.10 3
 runloop run
 [[ $RC -ne 0 ]] && grep -q '合格ではなく verdict で終わっている' <<<"$OUT" \
   && ok "前の run が残した verdict があると、arm で消さずに次の run を断る" \
   || { no "既存の verdict の上で run が始まった（exit ${RC}）"; detail "$(tail -3 <<<"$OUT" | tr '\n' ' ')"; }
-[[ -f "$GATE/repo/wt/main/VERDICT" ]] \
+[[ -f "$GATE/repo/primary/VERDICT" ]] \
   && ok "その後も verdict はディスクに残っている。断っても証拠は消費されない" \
   || no "開始を断った run が verdict を消した"
 

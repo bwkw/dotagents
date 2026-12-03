@@ -88,3 +88,11 @@ cp docs/verification/WorktreeAttempts.tla docs/verification/*.cfg "$model_dir"
 ```
 
 故障版は失敗理由まで照合する。[実装を通すテスト](../scripts/test-worktree-isolation.mjs)では `B の試行回数を消費した`、[共有キーの設定](verification/Shared.cfg)では `Invariant Isolated is violated` が再現条件になる。TLC が起動できない場合は未実行として扱う。次にモデルを広げる候補は、期限と掛け直しが作業ツリーの状態にどう作用するかである。
+
+### 主作業ツリーと同名の `main`、旧記録の扱い
+
+旧版では主作業ツリーと、Git の管理名が `main` の linked worktree が同じ `wt/main` を使っていた。主作業ツリーだけで1回失敗しても、両方の `status` が1を返した。修正後、新しい状態は主作業ツリーの `primary/` と、linked worktree の `linked/<Git の管理名>/` に分かれる。帰属を特定できる既存の linked worktree は従来の保存先を使い続ける。[保存先を決める処理](../scripts/gate.sh)
+
+旧 `wt/main/` の試行回数、委任結果、判定は原本を残し、現行の集計から外す。`gate.sh status` は「未検証（作業ツリーの帰属不明）」と保存先を表示する。`status --json` の `legacy_unverified` でも同じディレクトリを参照できる。解除後も記録は残る。
+
+この衝突と旧記録の保存は `node scripts/test-worktree-isolation.mjs --linked-main` で再現できる。通常ゲートの `worktree-isolation` も同じケースを実行する。[実際の Git と hook を使う回帰テスト](../scripts/test-worktree-isolation.mjs)
