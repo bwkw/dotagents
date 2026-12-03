@@ -5,8 +5,17 @@ on:
     branches: [main]
   pull_request:
 
+# main の push は実行ごとに分ける。グループを共有すると待機中の push まで置き換わる。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
+
+env:
+  # PR は base と checkout 済みのマージ結果、main は push 前後のツリーを比較する。
+  CI_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
 
 jobs:
   # README は node 24 以上を求めているので、その下限で実際に全チェックを回す。
@@ -17,6 +26,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@v7
         with:
@@ -35,7 +46,7 @@ jobs:
           if [ "$(cut -d. -f1 .node-version)" = "$(node -p 'process.versions.node.split(".")[0]')" ]; then
             ./scripts/check.sh --fast
           else
-            ./scripts/check.sh
+            ./scripts/check.sh --ci "$CI_DIFF_BASE"
           fi
 
   # シェルスクリプトの振る舞いを両 OS で確かめる。Linux で通って macOS（bash 3.2）で落ちる bash 4 構文と、
@@ -48,6 +59,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - uses: actions/setup-node@v7
         with:
@@ -64,7 +77,7 @@ jobs:
       - name: 全チェック
         run: |
           node --check scripts/lib/merge-settings.mjs
-          ./scripts/check.sh
+          ./scripts/check.sh --ci "$CI_DIFF_BASE"
 
       # echo ではなく printf。shell によっては JSON 文字列の \n を展開して hook に壊れた JSON を渡し、
       # hook が正しく無視する結果、間違った理由でテストが通ってしまう。
@@ -229,7 +242,7 @@ jobs:
                 if (!c.delegate_reason) { console.error(`::error::${c.id}: 理由なしで委譲されている`); bad = 1; }
                 continue;
               }
-              if (coveredByCheckSh(c.cmd)) { console.log("skip " + c.id + "（check.sh の段として shell ジョブで実行済み）"); continue; }
+              if (coveredByCheckSh(c.cmd)) { console.log("skip " + c.id + "（shell ジョブの check.sh が担当）"); continue; }
               try { execSync(c.cmd, { stdio: "pipe" }); console.log("pass " + c.id); }
               catch (e) { console.error(`::error::プロファイルのチェック "${c.id}" がクリーンなチェックアウトで落ちる`); bad = 1; }
             }
