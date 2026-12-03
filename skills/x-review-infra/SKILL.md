@@ -43,19 +43,9 @@ metadata:
 
 ### 開く前に差分を測る
 
-**対象・base/head・差分はディスパッチャから引き継ぐ。** PR は取得済みの差分から担当範囲の追加・削除行数とファイル数を測り、以下のローカル探索を飛ばす。未解決なら `${CLAUDE_SKILL_DIR}/reference/review-process.md` の Step 1 で対象を解決する。Git コマンドは対象ディレクトリで実行する。
+対象と担当ファイルを引き継ぐ。PR や作業中の差分は、受け取った差分の担当範囲だけを数える。対象が未解決なら `${CLAUDE_SKILL_DIR}/reference/review-process.md` の Step 1 で確かめる。
 
-```bash
-BASE=""
-for b in "$(git symbolic-ref refs/remotes/origin/HEAD 2>/dev/null | sed 's@^refs/remotes/origin/@@')" \
-         origin/develop origin/main develop main; do
-  [ -n "$b" ] && git rev-parse --verify --quiet "$b" >/dev/null 2>&1 && BASE="$b" && break
-done
-SCOPE=""   # the per-layer file list the dispatcher handed you, or the path in $ARGUMENTS. Empty = the whole diff.
-git diff --shortstat "$BASE"...HEAD -- $SCOPE && git diff --name-only "$BASE"...HEAD -- $SCOPE | wc -l
-```
-
-**読む手順はこの数字で決まるので、読み始める前に測る。****測るのはスコープ内の数字。** ディスパッチャからファイル一覧を渡されたらその一覧を測る。ブランチ全体を測ると、他の層のせいで 15 ファイルの層が重い手順を読むことになる。
+ローカルのコミット間なら、リポジトリのルートで `bash "${CLAUDE_SKILL_DIR}/reference/measure-diff.sh" <比較元> <比較先> [担当パス ...]`。各パスを一つの引数で渡し、全体を測る時だけ省略する。比較元が未指定なら空文字、比較先の既定は `HEAD`。ホストが変数を展開しない場合は、このスキルのディレクトリから解決する。
 
 パスは `${CLAUDE_SKILL_DIR}/reference/` 配下。
 
@@ -102,9 +92,7 @@ git diff --shortstat "$BASE"...HEAD -- $SCOPE && git diff --name-only "$BASE"...
 
 ### この層は自分で起動しない —— inline か、fan-out の 1 役として
 
-**このスキル自身は何も起動しない。** 差分を読み、クラスタを自分で回す。範囲が 1,000 行を超える時は、ディスパッチャ（`da-review`）が担当ごとのレビュー役に分けて起動し、所見ごとに反証役を当てる（fan-out）。その時このスキルは、渡された担当範囲を**全部開く 1 役**として同じ手順に従う。この規則を本文にも書くのは、`${CLAUDE_SKILL_DIR}` の参照解決が Claude Code の拡張で、Cursor では reference にしかない規則が効かないからである。
-
-理由: 同じモデルの 2 つ目は独立した意見にならない（独立性は作りの違う `/find-bugs` から来る）。分けて効くのは量で、1 つの文脈は 1 万行を開けない。だから分けるかどうかは範囲の大きさで決まり、それを測って決めるのはディスパッチャだけである（決定 41）。
+**このスキル自身は何も起動しない。** 差分を読み、クラスタを自分で回す。分担は親の `da-review` が決める。fan-out で担当を渡された時は、その範囲をすべて開く。この規則を本文にも書くのは、`${CLAUDE_SKILL_DIR}` の参照解決が Claude Code の拡張で、Cursor では reference にしかない規則が効かないからである。
 
 **🔎 に段を書く。** inline なら「inline, no subagents」、fan-out の 1 役なら「fan-out の 1 役、担当: …」。走っていないエージェントが走ったように見せない。
 

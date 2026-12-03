@@ -19,6 +19,15 @@ require() {
 
 # スキルにその段階があり、参照ファイルを指している。
 require "$SKILL" '${CLAUDE_SKILL_DIR}/reference/diff.md' "差分の経路"
+# 入口で選んだ段を下位の手順が判定し直すと、小さい差分の明示依頼が読む順序で割れる。
+for guide in "$DIFF" "$REPO/skills/da-review/reference/fan-out.md"; do
+  if grep -Eq '1,000 行|1000 行' "$guide"; then
+    echo "$guide に分担の閾値が重複しています。入口の「差分レビューの分担」を参照してください" >&2
+    exit 1
+  fi
+  require "$guide" '../SKILL.md#差分レビューの分担' "分担を決める入口への参照"
+done
+require "$SKILL" '## 差分レビューの分担' "分担の正本"
 require "$DIFF" "## Step 5. 1 枚の概要ページ" "概要を出す専用の段階"
 require "$DIFF" "overview-artifact.md" "概要の中身を定める参照ファイル"
 require "$DIFF" "Claude Code では Artifact、Cursor では Canvas" "ホストごとの入れ物"
@@ -56,6 +65,7 @@ require "$REPO/skills/x-present/reference/architecture.md" 'PNG' "読者が開�
 # 単層の簡略版は通常版を開かない。設計を含む各入口から同じ手順と事例集を読めること。
 for skill in da-review x-review-backend x-review-frontend x-review-infra; do
   refs="$REPO/skills/$skill/reference"
+  [[ "$refs/measure-diff.sh" -ef "$REPO/skills/_shared/measure-diff.sh" ]] || { echo "$skill の差分計測を呼べません" >&2; exit 1; }
   if [[ "$skill" == da-review ]]; then
     routes=(design-checklist.md)
   else
@@ -72,3 +82,42 @@ for skill in da-review x-review-backend x-review-frontend x-review-infra; do
   require "$refs/business-event.md" 'hr-cases.md' "人事・労務の事例への経路"
 done
 printf '✓ 設計・通常版・簡略版から業務イベントの手順と事例集を参照できます\n'
+
+# 担当外にも変更があるリポジトリで、ファイル名をそのまま渡して計測する。
+fixture="$(mktemp -d)"
+trap 'rm -rf "$fixture"' EXIT
+cd "$fixture"
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+git init -q -b main
+git -c user.name=test -c user.email=test@example.invalid commit -qm 初期化 --allow-empty
+git checkout -qb change
+printf '1\n2\n' > 'input [1].txt'
+printf '1\n2\n3\n' > 'input 1.txt'
+git add .
+git -c user.name=test -c user.email=test@example.invalid commit -qm 変更
+
+for route in "$REPO"/skills/x-review-*/SKILL.md "$REPO"/skills/_shared/review-process{,-brief}.md; do
+  require "$route" '${CLAUDE_SKILL_DIR}/reference/measure-diff.sh' "$route から担当範囲の計測に到達"
+done
+measure="$REPO/skills/da-review/reference/measure-diff.sh"
+scoped="$(bash "$measure" main HEAD 'input [1].txt')"
+[[ "$scoped" == *"1 file changed, 2 insertions(+)"* ]] || { echo "担当外の変更を数えました: $scoped" >&2; exit 1; }
+all="$(bash "$measure" '' HEAD)"
+[[ "$all" == *"2 files changed, 5 insertions(+)"* ]] || { echo "全体の計測に失敗: $all" >&2; exit 1; }
+empty="$(bash "$measure" HEAD HEAD)"
+[[ "$empty" == *"0 files changed"* ]] || { echo "空の差分を識別できません: $empty" >&2; exit 1; }
+if bash "$measure" unknown-base HEAD >/dev/null 2>&1; then
+  echo "存在しない比較元を受け入れました" >&2
+  exit 1
+fi
+git checkout -q main
+printf '1\n' > 'base-only'
+git add base-only
+git -c user.name=test -c user.email=test@example.invalid commit -qm 比較元だけの変更
+branch_diff="$(bash "$measure" main change)"
+[[ "$branch_diff" == *"2 files changed, 5 insertions(+)"* ]] || { echo "分岐後に比較元だけで変更したファイルまで数えました: $branch_diff" >&2; exit 1; }
+git checkout -q change
+git branch -m main trunk
+root_diff="$(bash "$measure" '' HEAD 'input [1].txt')"
+[[ "$root_diff" == *"1 file changed, 2 insertions(+)"* ]] || { echo "既定ブランチのないローカル差分を測れません: $root_diff" >&2; exit 1; }
+printf '✓ 各層から実際の Git 差分を計測し、担当範囲・空差分・比較元を区別できます\n'
