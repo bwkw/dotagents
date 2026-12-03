@@ -98,7 +98,7 @@ check "install は同梱のスキルを全部リンクする" \
 for catalog in "$FAKE/.agents/skills" "$FAKE/.claude/skills"; do
   menu=$(cd "$catalog" && ls -d da-* | LC_ALL=C sort | paste -sd ' ' -)
   check "目的別のメニューを配る（${catalog}）" \
-    "da-adr da-implement da-investigate da-plan da-pr da-review da-skills-audit da-verify da-write-checks" "$menu"
+    "da-adr da-implement da-investigate da-plan da-pr da-review da-skills-audit da-verify" "$menu"
   if [[ -r "$catalog/x-present/SKILL.md" ]] && grep -Fq '`x-present`' "$catalog/da-adr/SKILL.md"; then
     ok "ADR から内部の資料生成を利用できる"
   else
@@ -111,12 +111,14 @@ for catalog in "$FAKE/.agents/skills" "$FAKE/.claude/skills"; do
       no "$writer に日本語の推敲手順がない"
     fi
   done
-  if [[ -r "$catalog/da-write-checks/reference/formal-methods.md" ]] \
-      && grep -Fq 'reference/formal-methods.md' "$catalog/da-write-checks/SKILL.md"; then
-    ok "検査作成の入口から形式検証の選択手順を読める"
-  else
-    no "検査作成の入口から形式検証の選択手順に届かない"
-  fi
+  for guide in formal-methods operation; do
+    if [[ -r "$catalog/da-implement/reference/$guide.md" ]] \
+        && grep -Fq "\${CLAUDE_SKILL_DIR}/reference/$guide.md" "$catalog/da-implement/SKILL.md"; then
+      ok "実装の入口から $guide の手順を読める"
+    else
+      no "実装の入口から $guide の手順に届かない"
+    fi
+  done
 done
 check "既定のインストールは好みのキーを入れる" '"name-only" "1"' "$(mech)"
 
@@ -318,14 +320,18 @@ none
 SK
 mv "$PROBE_STAGED" "$PROBE_LIVE"
 run_setup install >/dev/null
-[ -e "$FAKE/.claude/skills/ephemeral-probe" ] && ok "新しいスキルが拾われる" || no "新しいスキルがリンクされていない"
+for catalog in "$FAKE/.agents/skills" "$FAKE/.claude/skills"; do
+  [[ -r "$catalog/ephemeral-probe/SKILL.md" ]] && ok "$catalog から新しいスキルを読める" || no "$catalog に新しいスキルがない"
+done
 rm -r "$PROBE_LIVE"
 run_setup install >/dev/null
-[ -e "$FAKE/.claude/skills/ephemeral-probe" ] \
-  && no "消したスキルがまだ入っている -- 刈り込みが自動でない" \
-  || ok "消したスキルはフラグなしで刈り込まれる"
-[ -L "$FAKE/.claude/skills/ephemeral-probe" ] \
-  && no "宙に浮いたシンボリックリンクが残った" || ok "宙に浮いたシンボリックリンクは残らない"
+for catalog in "$FAKE/.agents/skills" "$FAKE/.claude/skills"; do
+  if [[ -e "$catalog/ephemeral-probe" || -L "$catalog/ephemeral-probe" ]]; then
+    no "削除したスキルが $catalog に残った"
+  else
+    ok "削除したスキルを $catalog から除いた"
+  fi
+done
 
 # uninstall は足したものを過不足なく戻す。
 run_setup uninstall >/dev/null
