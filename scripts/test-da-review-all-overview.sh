@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # da-review が、ホストが持つ入れ物で単独の 1 枚の概要ページを出し続けることを確かめる。
-# 入れ物はホストごとに選び、6 つの節は変えない。入れ物を 1 つに決め打つと、無いホストで黙って何も出なくなる。
+# 各ホストで同じ手順を使い、変更に該当する問いと、その答えを裏付ける根拠を読者に渡す。
 
 set -euo pipefail
 
@@ -61,6 +61,20 @@ for caller in skills/da-plan/SKILL.md skills/da-pr/reference/body.md skills/da-r
 done
 require "$REPO/skills/x-present/SKILL.md" 'reference/architecture.md' "設計・構成図専用の手順"
 require "$REPO/skills/x-present/reference/architecture.md" 'PNG' "読者が開ける画像"
+
+# 各問いが、確認先と、読み手に渡す図・表を同じ行に持つことを確かめる。
+for view in 業務フロー図 状態遷移図 シーケンス図 アーキテクチャ図 データフロー図 判定表 時系列図 リリース依存図; do
+  awk -F '|' -v view="$view" 'NF == 5 && $2 ~ /[^ ]/ && $3 ~ /[^ ]/ && index($4, view) {found=1} END {exit !found}' "$REFERENCE" || {
+    echo "問い・確認先・表現の対応がありません: $view" >&2; exit 1;
+  }
+done
+backend="$REPO/skills/x-review-backend"
+for route in review-process-brief.md review-process.md; do
+  grep -F "$route" "$backend/SKILL.md" | grep -F 'perspectives.md' > /dev/null || {
+    echo "$route から BE のレビュー観点に到達できません" >&2; exit 1;
+  }
+done
+require "$backend/reference/perspectives.md" '差分外の受信側' "一括処理で呼び出し先の取得・変換を確認する観点"
 
 # 単層の簡略版は通常版を開かない。設計を含む各入口から同じ手順と事例集を読めること。
 for skill in da-review x-review-backend x-review-frontend x-review-infra; do
