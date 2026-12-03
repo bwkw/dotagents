@@ -63,19 +63,30 @@ gate_abs() { # <dir> <rev-parse-flag> -> 絶対パス。決められなければ
 
 gate_common_dir() { gate_abs "$1" --git-common-dir; }
 
-# git はリンクされた worktree ごとに一意の名前を <common>/worktrees/<name> に持っている。
-# パスをハッシュするより再利用がよい。暗号も node も要らず、人が読めるディレクトリ名になる。
-gate_worktree_key() { # <dir> -> この作業ツリーに一意な、ファイル名に使える ID
+# 主作業ツリーと Git の worktrees/<name> は別の名前空間に置く。
+gate_worktree_key() { # <dir> -> 状態の相対パス
   local g c
   g="$(gate_abs "$1" --git-dir)"
   c="$(gate_abs "$1" --git-common-dir)"
-  if [[ -n "$g" && -n "$c" && "$g" != "$c" ]]; then basename "$g"; else printf 'main'; fi
+  if [[ -n "$g" && -n "$c" && "$g" != "$c" ]]; then
+    printf 'linked/%s' "${g##*/}"
+  else
+    printf 'primary'
+  fi
 }
 
-# 作業ツリー自身のカウンタの置き場。番兵の 1 段下なので、複数の worktree が継いだゲートでも
-# 試行回数はツリーごとに 1 組になる。
 state_dir_for() { # <armed-dir> <dir>
-  printf '%s/wt/%s' "$1" "$(gate_worktree_key "$2")"
+  local key old
+  key="$(gate_worktree_key "$2")"
+  if [[ "$key" == linked/* && ! -d "$1/$key" ]]; then
+    old="$1/wt/${key#linked/}"
+    # 既存の linked worktree は同じ状態を使い続ける。旧 main と同じ実体なら帰属は決められない。
+    if [[ -d "$old" && ! "$old" -ef "$1/wt/main" ]]; then
+      printf '%s' "$old"
+      return
+    fi
+  fi
+  printf '%s/%s' "$1" "$key"
 }
 
 # --- トレース ---------------------------------------------------------------
@@ -521,21 +532,24 @@ $slug_dir のゲートを外すこと。通過とみなさないこと。"
 fi
 # カウンタはリポジトリではなく作業ツリーのもの。2 つの worktree は 2 つの作業で、回数を持ち越すと
 # まだ 1 回目も試していないツリーで段階が上がってしまう。
-state_dir="$slug_dir/wt/$(gate_worktree_key "$cwd")"
-mkdir -p "$state_dir" 2>/dev/null || true
-attempts_file="$state_dir/attempts.json"
-
-# worktree 対応前の配置は記録を番兵の隣に置いていた。このツリーに委任ファイルが無ければそこから読む。
-# 委任の結果を失うと人にもう一度頼むことになり、1 版前に自分で書いたファイルを読むより悪い。
-delegated_file="$state_dir/delegated.json"
-if [[ ! -e "$delegated_file" && -e "$slug_dir/delegated.json" ]]; then
-  delegated_file="$slug_dir/delegated.json"
+# arm されていない dry 実行には、読み書きする状態が無い。
+state_dir=""
+attempts_file=""
+delegated_file=""
+verdict_file=""
+if [[ -n "$slug_dir" ]]; then
+  state_dir="$(state_dir_for "$slug_dir" "$cwd")"
+  if ! (( GATE_DRY )); then
+    mkdir -p "$state_dir" || block "作業ツリーの試行回数を保存できない: $state_dir"
+  fi
+  attempts_file="$state_dir/attempts.json"
+  delegated_file="$state_dir/delegated.json"
+  verdict_file="$state_dir/VERDICT"
+  # worktree 対応前の委任は、当時ゲートを掛けた作業ツリーにだけ帰属する。
+  if [[ ! -e "$delegated_file" && "$gate_repo_root" == "$(cat "$slug_dir/ACTIVE")" ]]; then
+    delegated_file="$slug_dir/delegated.json"
+  fi
 fi
-
-# カウンタの隣に verdict があれば、この作業ツリーのゲートは既に諦めている。上限を設けた意味として
-# もう止めないが、緑とは読ませないので、トレースの文面は全通過のものと意図して変える。リポジトリ
-# ではなく作業ツリー単位。1 つの worktree の行き詰まりで並行する他の作業のゲートを開けないため。
-verdict_file="$state_dir/VERDICT"
 if [[ -f "$verdict_file" ]]; then
   pass "以前 $(sed -n 3p "$verdict_file" 2>/dev/null) を $(sed -n 4p "$verdict_file" 2>/dev/null) 回試して諦めている。作業は検証されていない"
 fi

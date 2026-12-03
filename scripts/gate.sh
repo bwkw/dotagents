@@ -17,7 +17,7 @@
 # 委任の記録が掛けたのとは別のディレクトリへ黙って書かれる。中身で照合すれば名前に誰も依存しない。
 #
 # リポジトリに掛けると、リンクされた worktree にも掛かる（`using-git-worktrees` が推奨する並行作業の
-# 場所でゲートが外れないように）。カウンタは wt/<key> で worktree ごとに持つ。ゲートを継いでも
+# 場所でゲートが外れないように）。カウンタは作業ツリーごとに持つ。ゲートを継いでも
 # 試行回数は他の作業と共有しない。
 
 set -uo pipefail
@@ -49,19 +49,30 @@ gate_abs() { # <dir> <rev-parse-flag> -> 絶対パス。決められなければ
 
 gate_common_dir() { gate_abs "$1" --git-common-dir; }
 
-# git はリンクされた worktree ごとに一意の名前を <common>/worktrees/<name> に持っている。
-# パスをハッシュするより再利用がよい。暗号も node も要らず、人が読めるディレクトリ名になる。
-gate_worktree_key() { # <dir> -> この作業ツリーに一意な、ファイル名に使える ID
+# 主作業ツリーと Git の worktrees/<name> は別の名前空間に置く。
+gate_worktree_key() { # <dir> -> 状態の相対パス
   local g c
   g="$(gate_abs "$1" --git-dir)"
   c="$(gate_abs "$1" --git-common-dir)"
-  if [[ -n "$g" && -n "$c" && "$g" != "$c" ]]; then basename "$g"; else printf 'main'; fi
+  if [[ -n "$g" && -n "$c" && "$g" != "$c" ]]; then
+    printf 'linked/%s' "${g##*/}"
+  else
+    printf 'primary'
+  fi
 }
 
-# 作業ツリー自身のカウンタの置き場。番兵の 1 段下なので、複数の worktree が継いだゲートでも
-# 試行回数はツリーごとに 1 組になる。
 state_dir_for() { # <armed-dir> <dir>
-  printf '%s/wt/%s' "$1" "$(gate_worktree_key "$2")"
+  local key old
+  key="$(gate_worktree_key "$2")"
+  if [[ "$key" == linked/* && ! -d "$1/$key" ]]; then
+    old="$1/wt/${key#linked/}"
+    # 既存の linked worktree は同じ状態を使い続ける。旧 main と同じ実体なら帰属は決められない。
+    if [[ -d "$old" && ! "$old" -ef "$1/wt/main" ]]; then
+      printf '%s' "$old"
+      return
+    fi
+  fi
+  printf '%s/%s' "$1" "$key"
 }
 
 # --- トレース ---------------------------------------------------------------
@@ -176,12 +187,6 @@ slug_for() {
   printf '%s' "$(basename "$1")" | tr -cs 'A-Za-z0-9._-' '-' | cut -c1-80
 }
 
-# 作業ツリー自身のカウンタの置き場。番兵の 1 段下なので、複数の worktree が継いだゲートでも
-# 試行回数はツリーごとに 1 組になる。
-state_dir_for() { # <armed-dir> <dir>
-  printf '%s/wt/%s' "$1" "$(gate_worktree_key "$2")"
-}
-
 # このリポジトリの指定マーカーを持つディレクトリ。中に書かれたルートで探し、見つからなければ
 # 共有の git ディレクトリで探す（worktree がメインのチェックアウトのゲートを見つけられるように）。
 #
@@ -285,6 +290,18 @@ report_prior_verdict() { # <dir holding VERDICT>
   return 0
 }
 
+# wt/main の中身は旧版が両方のツリーから書けた。原本を残し、現在の判定とは別に示す。
+legacy_unverified_dir() {
+  [[ -n "$1" && -d "$1/wt/main" ]] && printf '%s' "$1/wt/main"
+}
+
+report_legacy_unverified() {
+  local legacy
+  if legacy="$(legacy_unverified_dir "$1")"; then
+    printf '  未検証（作業ツリーの帰属不明）: %s\n' "$legacy"
+  fi
+}
+
 cmd_arm() {
   local root; root="$(repo_root "${1:-}")"
   local dir state
@@ -295,6 +312,7 @@ cmd_arm() {
     mkdir -p "$state" 2>/dev/null || true
     gate_trace "gate.sh" "$root" "arm を要求されたが既に掛かっている"
     echo "already armed: $dir"
+    report_legacy_unverified "$dir"
     # 再度の arm は、新しいセッションが /da-verify 経由で必ず通る唯一の経路。前のセッションの
     # verdict はここで示し、試行回数もここでやり直す。でないと諦めたゲートは何度掛け直しても止めない。
     report_prior_verdict "$state" && printf '{}\n' > "$state/attempts.json"
@@ -305,19 +323,21 @@ cmd_arm() {
   # 番兵のあるディレクトリへ書くと、他のリポジトリのゲートを乗っ取る。
   local base n=0
   base="$GATE_DIR/$(slug_for "$root")"
-  dir="$base"
-  # 自分の期限切れディレクトリは再利用する（下で前の verdict を示すため）。掛かっているもの、
-  # ROOT が別リポジトリを指すものは使わない。
-  while [[ -e "$dir/ACTIVE" ]] \
-     || { [[ -e "$dir/ROOT" ]] && [[ "$(cat "$dir/ROOT" 2>/dev/null)" != "$root" ]]; }; do
-    n=$((n+1))
-    dir="$base-$n"
-  done
+  if ! dir="$(find_ended "$root")" || [[ -f "$dir/ACTIVE" ]]; then
+    dir="$base"
+    while [[ -e "$dir/ACTIVE" ]] \
+       || { [[ -e "$dir/ROOT" ]] && [[ "$(cat "$dir/ROOT" 2>/dev/null)" != "$root" ]]; }; do
+      n=$((n+1))
+      dir="$base-$n"
+    done
+  fi
   mkdir -p "$dir" || die "$dir を作れなかった"
   printf '%s' "$root" > "$dir/ACTIVE" || die "番兵を書き込めなかった"
   # ROOT は同じ中身で、消さない。`status` と `gc` が、掛かっていないゲートについて素の
   # 「not armed」以上のことを答えられるのはこれがあるから。
-  printf '%s' "$root" > "$dir/ROOT"
+  if [[ ! -s "$dir/ROOT" || ! -d "$dir/wt/main" ]]; then
+    printf '%s' "$root" > "$dir/ROOT"
+  fi
   gate_now > "$dir/ARMED_AT"
   gate_touch_heartbeat "$dir"
   state="$(state_dir_for "$dir" "$root")"
@@ -326,6 +346,7 @@ cmd_arm() {
   : > "$state/delegated.json"
   gate_trace "gate.sh" "$root" "armed"
   echo "armed: $dir"
+  report_legacy_unverified "$dir"
   echo "  $(basename "$root") のゲートのチェックが失敗している間、ターンは終わらない"
   echo "  このリポジトリの worktree も継ぐ。試行回数は worktree ごと"
   echo "  ここでターンが終わらないまま $(( $(gate_ttl_seconds) / 3600 ))h 経つと自動で回収する"
@@ -343,10 +364,29 @@ cmd_disarm() {
     echo "not armed"
     return 0
   fi
-  # $HOME の下で動くので、glob を使わず名前で指定する。
-  # 意図した解除はきれいな終わりなので verdict を残さない。説明が要る回収との違いがここ。
-  rm -f "$dir/ACTIVE" "$dir/ROOT" "$dir/ARMED_AT" "$dir/HEARTBEAT" "$dir/VERDICT" "$dir/VERDICT.prev"
-  rm -rf "$dir/wt"
+  # 現行の状態だけを消す。旧 main は、解除後に linked worktree が削除されても主作業ツリーから辿れるようにする。
+  if [[ -d "$dir/wt/main" ]]; then
+    local primary
+    if IFS= read -r -d '' primary < <(git -C "$root" worktree list --porcelain -z) && [[ "$primary" == 'worktree '* ]]; then
+      printf '%s' "${primary#worktree }" > "$dir/ROOT" || die "旧記録のリポジトリを保存できなかった"
+    elif [[ ! -s "$dir/ROOT" ]]; then
+      cp "$dir/ACTIVE" "$dir/ROOT" || die "旧記録のリポジトリを保存できなかった"
+    fi
+  fi
+  rm -f "$dir/ACTIVE" "$dir/ARMED_AT" "$dir/HEARTBEAT" "$dir/VERDICT" "$dir/VERDICT.prev"
+  if [[ -d "$dir/wt/main" ]]; then
+    (
+      shopt -s dotglob nullglob
+      for child in "$dir"/wt/*; do
+        [[ "$child" -ef "$dir/wt/main" ]] || rm -rf -- "$child" || exit 1
+      done
+    ) || die "作業ツリーの状態を解除できなかった"
+    report_legacy_unverified "$dir"
+  else
+    rm -rf "$dir/wt"
+    rm -f "$dir/ROOT"
+  fi
+  rm -rf "$dir/primary" "$dir/linked"
   rm -f "$dir/attempts.json" "$dir/delegated.json"   # worktree 対応前の配置
   rmdir "$dir" 2>/dev/null || true
   gate_trace "gate.sh" "$root" "意図して解除した"
@@ -407,7 +447,7 @@ cmd_status_json() {
   [[ -n "$dir" ]] && state="$(state_dir_for "$dir" "$root")"
   node -e '
     const fs = require("fs");
-    const [root, dir, state, ended, idle, ttl] = process.argv.slice(1);
+    const [root, dir, state, ended, idle, ttl, legacy] = process.argv.slice(1);
     const read = (p) => { try { return fs.readFileSync(p, "utf8") } catch { return "" } };
     const verdict = (p) => {
       const raw = read(p);
@@ -426,6 +466,7 @@ cmd_status_json() {
       armed: Boolean(dir),
       dir: dir || null,
       state_dir: state || null,
+      legacy_unverified: legacy || null,
       idle_seconds: idle === "" ? null : Number(idle),
       ttl_seconds: Number(ttl),
       gave_up: Boolean(gaveUp),
@@ -433,7 +474,7 @@ cmd_status_json() {
       attempts,
       recorded,
     }, null, 2) + "\n");
-  ' "$root" "$dir" "$state" "$ended" "$( [[ -n "$dir" ]] && gate_idle_seconds "$dir" )" "$(gate_ttl_seconds)"
+  ' "$root" "$dir" "$state" "$ended" "$( [[ -n "$dir" ]] && gate_idle_seconds "$dir" )" "$(gate_ttl_seconds)" "$(legacy_unverified_dir "${dir:-$ended}")"
 }
 
 cmd_status() {
@@ -453,9 +494,11 @@ cmd_status() {
     else
       echo "not armed  ($root)"
     fi
+    report_legacy_unverified "$ended"
     return 0
   fi
   state="$(state_dir_for "$dir" "$root")"
+  report_legacy_unverified "$dir"
   echo "armed      $dir"
   echo "  repo     $root"
   echo "  idle     $(idle_hours "$dir")（$(( $(gate_ttl_seconds) / 3600 ))h を超えると回収）"
@@ -467,8 +510,12 @@ cmd_status() {
     || echo "  inherited from $(cat "$dir/ACTIVE" 2>/dev/null)"
   # worktree 対応前の配置は記録を番兵の隣に置いていた。更新をまたいで委任の結果を失わないよう読む。
   # 失えば人にもう一度頼むことになり、1 版前に自分で書いたファイルを読むより悪い。
-  deleg="$state/delegated.json";     [[ -e "$deleg" ]]    || deleg="$dir/delegated.json"
-  attempts="$state/attempts.json";   [[ -e "$attempts" ]] || attempts="$dir/attempts.json"
+  deleg="$state/delegated.json"
+  attempts="$state/attempts.json"
+  if [[ "$(cat "$dir/ACTIVE" 2>/dev/null)" == "$root" ]]; then
+    [[ -e "$deleg" ]] || deleg="$dir/delegated.json"
+    [[ -e "$attempts" ]] || attempts="$dir/attempts.json"
+  fi
   if [[ -s "$deleg" ]]; then
     echo "  recorded $(tr '\n' ' ' < "$deleg")"
   else
