@@ -2,7 +2,7 @@
 name: da-adr
 description: アーキテクチャ上の判断を ADR に残す時や、既存 ADR の更新、日本語の推敲、要約図の作成を頼まれた時に使う。記録先はプロファイルで解決し、判断・理由・却下案を残す。
 argument-hint: "[判断の内容 | 記録する変更のパス]（省略時は質問する）"
-allowed-tools: Read, Grep, Glob, Write, Edit, Skill, Bash(git:*), Bash(rg:*)
+allowed-tools: Read, Grep, Glob, Write, Edit, Skill, Bash(git:*), Bash(rg:*), Bash(curl:*)
 metadata:
   source: bwkw/dotagents
 ---
@@ -19,7 +19,7 @@ metadata:
 
 | 条件 | 満たさない場合 |
 |---|---|
-| 作業ディレクトリが `origin` リモートを持つ git リポジトリ内にある | 止まってそう書く。置き場所を推測しない |
+| 対象のリポジトリが分かる。ファイルに書くなら、作業ディレクトリが `origin` リモートを持つ git リポジトリ内にある。Notion の ADR なら、依頼か ADR の関連ドキュメントからリポジトリを特定できればよい | 止まってそう書く。置き場所を推測しない |
 | **判断が述べられている**（何を選び、何より選んだか） | **止まって聞く**。推測した判断から書いた ADR は権威があるように読まれ、肝心の 1 点で誤る |
 | このリポジトリに合うプロファイルがあり、`adr_system` を持つ | 止まる。ツリーで見たものを報告し、ブロックを提案して待つ。**ADR のディレクトリが見えることは、そこに書けと言われたことではない** |
 | `adr_system.kind` が `none` 以外である | 止まる。このリポジトリは ADR を持たないと書き、聞く。ディレクトリを作らない |
