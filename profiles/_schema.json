@@ -82,11 +82,12 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["database", "template_id", "page_rules"],
-          "description": "ADR を Notion の ADR DB にも置くリポジトリだけが持つ。ユーザーが Notion の ADR を指定したとき（既存のページか、Notion に書くという指示）の置き場所。",
+          "description": "Notion の ADR DB を持つリポジトリの保存先。明示指定時と、default が true の場合に使う。",
           "properties": {
+            "default": { "type": "boolean", "description": "保存先の指定がない新規 ADR を Notion に作る。省略時は明示指定で使う。" },
             "database": { "type": "string", "minLength": 1, "description": "ADR DB のデータソース（collection://...）。" },
             "template_id": { "type": "string", "minLength": 1, "description": "新しい ADR のページを作るときに当てる Notion のテンプレート。" },
-            "page_rules": { "type": "string", "minLength": 1, "description": "ページの題、プロパティ、公開の決まりを持つファイル（リポジトリルートからの相対）。本文の形は da-adr に従い、このファイルからはページの作り方だけを取る。" }
+            "page_rules": { "type": "string", "minLength": 1, "description": "ページの題、プロパティ、公開の決まりを持つファイル（リポジトリルートからの相対）。本文の形は da-adr に従い、このファイルからはチームの ADR 要否の基準とページの扱いを取る。" }
           }
         }
       }
