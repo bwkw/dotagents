@@ -231,7 +231,7 @@ S に設計フェーズが無い根拠は `README.md` の常設規則そのま�
 PR 本文へ書きます。**届かなかった範囲は、綺麗な結果を「安全」と読ませないために読者へ渡すもの**で、
 判断を仰ぐものではありません。
 
-線引きは**「読めば決着するなら `unverified`」**です。人を呼ぶ基準を「重要さ」にすると、また恒真に
+線引きは「**読めば決着するなら `unverified`**」です。人を呼ぶ基準を「重要さ」にすると、また恒真に
 近づくので。
 
 `unverified` の欠落は 0 として扱います（`fix_now` / `needs_decision` は引き続き拒否）。手打ちの
@@ -587,7 +587,7 @@ halted                  needs_decision 2, gave_up 1
 | `commit_failed` ★ | 変更パスの `git add` が1つでも失敗した、または `git commit` が失敗した。**部分的な set は commit しません** —— 半分を黙って落とした commit は、commit が無いより悪いので。add の結果を捨てていた版では、空の index が「何も無い、順調」と読まれて landing が続いていました |
 | `triage_unreadable` | `da-plan` の周がバケット件数を返さなかった、または数値でない値を返した。**欠けているのは 0 ではありません** —— 0 と読むと「レビューは直すものを見つけなかった」になり、triage されていない PR が、きれいなレビューと区別の付かない台帳の行と共に出ます |
 | `tree_unreadable` | `git status --porcelain` 自体が失敗した（index.lock、dubious ownership、work tree でない cwd）。commit 前なら何を commit すべきか分からず、PR 前なら「何も残っていない」を確かめられない。**`changed_paths` の空はクリーンと git の失敗の両方を意味する**ので、読めるかどうかを別に、先に聞いています |
-| `dirty_at_pr` | submit 直前でツリーが汚れている。commit されていない変更は PR に入らないので、そのまま出すと**手元にしか無いものを含んだ「検証済み」**になります |
+| `dirty_at_pr` | submit 直前でツリーが汚れている。commit されていない変更は PR に入らないので、そのまま出すと **手元にしか無いものを含んだ「検証済み」** になります |
 | `push_failed` | `gh stack push` が失敗した |
 | `pr_failed` | `gh stack submit --auto --open` の後に現在のブランチの PR URL を取得できなかった |
 | `ci_pending` | `CI_WAIT_SECONDS`（既定 900s）待っても CI が走り終わらなかった。PR は開いていてコードはローカルのゲートを通っていますが、**分からないのは CI が何と言うか**です。**コードについては何も主張しない停止**で、遅いだけのキューでも起きます |
