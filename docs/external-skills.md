@@ -2,23 +2,26 @@
 
 ## 日本語の下書きを推敲する
 
-`ja-writing-humanizer` を入れると、エージェントは返信や途中経過、レビューコメント、PR 本文、README など、人が読む日本語を出す前に推敲する。セッション開始時の hook がこの方針を渡すので、会話ごとに頼む必要はない。`da-adr` と `da-pr` にはスキルを使う手順もある。既存 ADR の文章だけを整えるときは、見出しと順番、判断とその理由を保つ。[確認した版](https://github.com/viasnake/ja-writing-humanizer/tree/d9a84050a1f74d5359871acf283cddb2f47c67f2/skills/ja-writing-humanizer)
+`yomiyasu` を入れると、エージェントは PR 本文、ADR、設計・仕様・修正計画、レビュー、調査・監査・検証の報告、返信など、人が読む日本語を出す前に推敲する。セッション開始時の hook（`dotagents-japanese-writing.sh`）がこの方針を 3 製品へ渡すので、会話ごとに頼む必要はない。全 `da-*` スキルの完了手順にも `yomiyasu` での推敲を置いてある。まとまった文書や報告は `yomiyasu` の手順と付属検査（`yomiyasu_check.py`）を通し、短い返信や途中経過は原則に沿って読み直す。既存 ADR の文章だけを整えるときは、見出しと順番、判断とその理由を保つ。[確認した版（v3.5.1）](https://github.com/nanaism/yomiyasu/tree/f0b626fd7f7a4d466e0f6c6abb31dcd282c1164b/skills/yomiyasu)
 
-例えば「Cursor の stop フックに関しては、ターンの終了を拒否することができないという制約があります」は「Cursor の stop フックはターンの終了を拒否できません」で伝わる。PR 本文で「macOS では未確認です」と書いてあれば、その条件も残す。
+他の日本語校正スキルと併用すると指示が食い違うため、`ja-writing-humanizer` から置き換えた。
 
 | 候補 | 向いている文章 | 選ぶ理由 |
 |---|---|---|
-| [ja-writing-humanizer](https://github.com/viasnake/ja-writing-humanizer/blob/d9a84050a1f74d5359871acf283cddb2f47c67f2/skills/ja-writing-humanizer/SKILL.md) | README、短い PR 本文、告知の下書き | 必要な箇所だけ直せる。推敲用の実行スクリプトや追加依存がない |
+| [yomiyasu](https://github.com/nanaism/yomiyasu/blob/f0b626fd7f7a4d466e0f6c6abb31dcd282c1164b/skills/yomiyasu/SKILL.md) | 技術記事、設計書・仕様書、PR 本文、ADR、レビュー、報告 | 主述関係や比喩動詞など構造レベルで直し、標準ライブラリのみの Python 検査（lint・意味差分チェック）と `.yomiyasu-words/` による用語管理が付く |
+| [ja-writing-humanizer](https://github.com/viasnake/ja-writing-humanizer/blob/d9a84050a1f74d5359871acf283cddb2f47c67f2/skills/ja-writing-humanizer/SKILL.md) | README、短い PR 本文、告知の下書き | 以前採用していた軽量スキル。実行スクリプトや追加依存がない |
 | [natural-japanese](https://github.com/coji/natural-japanese) | 議事録、調査報告、提案書 | 文書の構成から見直す手順と、日本語の読みにくさを調べる lint がある |
 | [japanese-tech-writing](https://github.com/hikimay/japanese-tech-writing/blob/main/SKILL.md) | 書籍の章、長めの技術解説 | 論証の組み立てから公開前の点検まで扱う。脚注や改行など原稿向けの書式も指定する |
 
-下のコマンドで確認済みの版を導入できる。一時プロジェクトにこの 1 本を入れ、共有ディレクトリの内容と Claude Code 用リンクを照合した。`skill-scanner` の静的検査は指摘 0 件。上流の MIT ライセンスはリポジトリ直下にあり、スキルを選択してコピーすると含まれないので一緒に保存する。
+下のコマンドで確認済みの版（`v3.5.1`）を導入できる。付属スクリプト（`scripts/*.py`）は Python 標準ライブラリのみで動作し、外部通信を行わないことを確認した（`yomiyasu_check.py` が同梱の lint・diff を `subprocess.Popen` で呼ぶのみ）。上流の MIT ライセンスと `UNICODE-LICENSE.txt` はリポジトリ直下にもあるため、`~/.agents/.skill-licenses/yomiyasu/` へ保存する。
 
 ```bash
-npx skills@1.7.4 add https://github.com/viasnake/ja-writing-humanizer/tree/d9a84050a1f74d5359871acf283cddb2f47c67f2 -g -a claude-code -a cursor -s ja-writing-humanizer
-mkdir -p ~/.agents/.skill-licenses/ja-writing-humanizer
-curl -fLsS https://raw.githubusercontent.com/viasnake/ja-writing-humanizer/d9a84050a1f74d5359871acf283cddb2f47c67f2/LICENSE \
-  -o ~/.agents/.skill-licenses/ja-writing-humanizer/LICENSE
+npx skills@1.7.4 add https://github.com/nanaism/yomiyasu/tree/f0b626fd7f7a4d466e0f6c6abb31dcd282c1164b -g -a claude-code -a cursor -s yomiyasu
+mkdir -p ~/.agents/.skill-licenses/yomiyasu
+curl -fLsS https://raw.githubusercontent.com/nanaism/yomiyasu/f0b626fd7f7a4d466e0f6c6abb31dcd282c1164b/LICENSE \
+  -o ~/.agents/.skill-licenses/yomiyasu/LICENSE
+curl -fLsS https://raw.githubusercontent.com/nanaism/yomiyasu/f0b626fd7f7a4d466e0f6c6abb31dcd282c1164b/UNICODE-LICENSE.txt \
+  -o ~/.agents/.skill-licenses/yomiyasu/UNICODE-LICENSE.txt
 ```
 
 ## 用途別の導入コマンド

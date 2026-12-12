@@ -36,3 +36,6 @@ node_modules/
 # in its dirty accounting. The worktree is scaffolding, not content; `git worktree list` is where
 # it is tracked.
 .claude/worktrees/
+
+# yomiyasu_check.py の実行記録（ローカルのみ）
+.yomiyasu/

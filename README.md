@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/bwkw/dotagents/actions/workflows/ci.yml/badge.svg)](https://github.com/bwkw/dotagents/actions/workflows/ci.yml) · [MIT ライセンス](LICENSE)
 
-dotagents は、設計の相談や変更の検証、PR レビューに使う個人用の開発ツールです。スキルと hook をマシンに一度入れると、Claude Code・Cursor・Codex で使えます。検査コマンドはプロジェクトごとに dotagents に登録します。
+dotagents は設計の相談や変更の検証、PR レビューに使う個人用の開発ツールです。スキルと hook をマシンに一度入れると、Claude Code・Cursor・Codex で使えます。検査コマンドはプロジェクトごとに dotagents に登録します。
 
 ## インストール
 
@@ -39,11 +39,11 @@ Claude Code・Cursor では `/da`、Codex では `$da` と入力すると一覧�
 
 まず、検証したいリポジトリで `da-verify` を呼びます。そのリポジトリ用の設定がまだなければ、[プロファイルの例](profiles/_example.node-pnpm.json)を参考に、Git リモートと普段の検査コマンドを dotagents の `profiles/<名前>.json` に登録してください。設定があるリポジトリで `da-verify` を呼ぶと、ターン終了時の検証ゲートが有効になり、登録した検査が走ります。[プロファイルの書き方](skills/da-verify/reference/profile-authoring.md)
 
-**Codex では初回に `/hooks` で hook を信頼してください。** 検査に失敗すると、Claude Code と Codex ではゲートがターンの終了を止められます。Cursor では、作業を続けるようメッセージが届きます。導入状態を調べるには `./scripts/setup.sh doctor` を使います。[ホストごとの挙動](docs/harness-facts.md)
+**Codex では初回に `/hooks` で hook を信頼してください。** 検査に失敗すると、Claude Code と Codex ではゲートがターンの終了を止められます。Cursor では作業を続けるようメッセージが届きます。導入状態の確認には `./scripts/setup.sh doctor` を使います。[ホストごとの挙動](docs/harness-facts.md)
 
 ## 実装から PR までをループで回す
 
-変更したいリポジトリで、次のように依頼を一文で渡します。小さな変更はそのまま実装・検査・レビューに進みます。大きな変更は先に人が設計を確認します。PR のマージは人が行います。[認証・準備・実行手順](docs/loops.md#打つのは1つ)
+変更したいリポジトリで、次のように依頼を一文で渡します。小さな変更はそのまま実装・検査・レビューに進み、大きな変更は先に人が設計を確認します。PR のマージは人の担当です。[認証・準備・実行手順](docs/loops.md#打つのは1つ)
 
 ```bash
 ~/private/dotagents/scripts/loop.sh "認証を OIDC に移行したい"
@@ -73,7 +73,7 @@ npx skills@1.7.4 add getsentry/skills -g -a claude-code -a cursor -s find-bugs -
 
 | 用途 | スキル |
 |---|---|
-| 返信・進捗報告・PR の説明・ADR を出す前に日本語を推敲する | [ja-writing-humanizer の導入と適用範囲](docs/external-skills.md#日本語の下書きを推敲する) |
+| 設計・PR・レビュー・ADR・報告などの日本語を出す前に推敲する | [yomiyasu の導入と適用範囲](docs/external-skills.md#日本語の下書きを推敲する) |
 | 状態遷移を検査する、繰り返す失敗を防ぐ | `statechart`、`correct`（[pstack の採用記録](docs/pstack.md)） |
 | 設計を見直す、用語をそろえる | `improve-codebase-architecture`、`codebase-design`、`domain-modeling` |
 | 構成図・画面・試作品を作る | `archify`、`frontend-design`、`prototype` |

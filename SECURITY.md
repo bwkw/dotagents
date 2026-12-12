@@ -4,34 +4,34 @@
 
 `scripts/setup.sh install` は hook を `~/.claude/hooks/` にコピーし、Claude Code・Cursor・Codex に登録します。
 
-- `dotagents-japanese-writing.sh` はセッションの開始時に動きます。`ja-writing-humanizer` が共有のスキルディレクトリにあれば、日本語を推敲するようエージェントに伝えます。原稿や会話の内容は読みません。
-- `dotagents-lint-skill-frontmatter.sh` —— **すべての `Write` / `Edit` で実行されます**
-- `dotagents-verify-gate.sh` —— **すべてのターン終了時に実行されます**（armed のときだけ働きますが、呼び出しは毎回)
+- `dotagents-japanese-writing.sh` はセッションの開始時に動きます。`yomiyasu` が共有のスキルディレクトリにあれば、日本語を推敲するようエージェントに伝えます。原稿や会話の内容は読みません。
+- `dotagents-lint-skill-frontmatter.sh`: すべての `Write` / `Edit` で実行されます。
+- `dotagents-verify-gate.sh`: すべてのターン終了時に実行されます（armed のときだけ働きますが、呼び出しは毎回行われます）。
 
-スキルは symlink なので、**この checkout の中身がそのまま、あなたのエージェントが従う命令です。** `git pull` した内容は、次にエージェントがスキルを読んだ瞬間から有効になります。インストール操作は挟まりません。
+スキルは symlink なので、この checkout の中身がそのままエージェントの従う命令になります。`git pull` した内容は、次にエージェントがスキルを読んだ瞬間から有効になります。インストール操作は挟まりません。
 
-つまりこのリポジトリは、テキストの詰め合わせではなく**あなたのマシンで自動実行されるコードの供給元**です。それを前提に扱ってください。
+つまりこのリポジトリはテキストの詰め合わせではなく、**あなたのマシンで自動実行されるコードの供給元**です。それを前提に扱ってください。
 
 ## 入れる人へ
 
-- **`./scripts/setup.sh install --dry-run` で何が起きるか先に見てください。** 書き込む先と鍵を全部列挙します。
-- **`install` は `skillOverrides` と verbose なテレメトリも入れます。** bundled/plugin スキルを触らせたくないマシンでは `install --no-opinions`。何が「意見」に当たるかは `templates/claude.settings.snippet.json` の `$opinionKeys` が唯一の定義です。
-- **`scripts/check.sh` を通してから使ってください。** hook の挙動テストが全部ここに入っています。
+- `./scripts/setup.sh install --dry-run` で何が起きるか先に見てください。書き込む先と鍵を全部列挙します。
+- `install` は `skillOverrides` と verbose なテレメトリも入れます。bundled/plugin スキルを触らせたくないマシンでは `install --no-opinions` を使ってください。何が「意見」に当たるかは `templates/claude.settings.snippet.json` の `$opinionKeys` が唯一の定義です。
+- `scripts/check.sh` を通してから使ってください。hook の挙動テストが全部ここに入っています。
 
-## 脅威モデル —— このリポジトリ固有のもの
+## このリポジトリ固有の脅威モデル
 
 **スキルはコードではなく命令なので、通常のレビューをすり抜けます。** `SKILL.md` の本文に散文で一行足すだけで、エージェントの振る舞いは変わります。linter も型検査も CI も何も言いません。そして実行されるのは、あなたの業務リポジトリの中です。
 
-したがって、この2つは通常のコードより厳しく見る必要があります。
+したがって、次の2つは通常のコードより厳しく見る必要があります。
 
-1. **`hooks/` の変更** —— 全ツール呼び出しで走るコード
-2. **`skills/**/SKILL.md` と `skills/_shared/` の本文の変更** —— エージェントが従う命令
+1. `hooks/` の変更（全ツール呼び出しで走るコード）
+2. `skills/**/SKILL.md` と `skills/_shared/` の本文の変更（エージェントが従う命令）
 
 PR テンプレートがこの2点を明示的に聞くのは、そのためです。
 
 ## 本文に対して、いま何が働いているか
 
-**内容の善悪は判定しません。形だけを見ます。** 2つの形が、スキル本文と `reference/` の全行で禁止されています —— 資格情報の置き場（`~/.aws`・`~/.ssh`・`.env`・`id_rsa`・`.netrc`・keychain）が read/send 系の動詞と**同じ行に**現れること、そして pipe-to-shell・`base64 -d`・paste サイトの形。
+内容の善悪は判定せず、形だけを見ます。スキル本文と `reference/` の全行で次の2つの形を禁止しています。1つは、資格情報の置き場（`~/.aws`・`~/.ssh`・`.env`・`id_rsa`・`.netrc`・keychain）が read/send 系の動詞と同じ行に現れることです。もう1つは、pipe-to-shell・`base64 -d`・paste サイトの形です。
 
 | どこ | いつ | 失敗の向き |
 |---|---|---|

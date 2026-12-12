@@ -104,11 +104,11 @@ for catalog in "$FAKE/.agents/skills" "$FAKE/.claude/skills"; do
   else
     no "ADR から内部の資料生成に届かない"
   fi
-  for writer in da-adr da-pr; do
-    if grep -Fq '`ja-writing-humanizer`' "$catalog/$writer/SKILL.md"; then
-      ok "$writer の手順から日本語の推敲に進める"
+  for writer in da-adr da-implement da-investigate da-plan da-pr da-review da-skills-audit da-verify; do
+    if grep -Fq '`yomiyasu`' "$catalog/$writer/SKILL.md"; then
+      ok "$writer の手順から yomiyasu の推敲に進める"
     else
-      no "$writer に日本語の推敲手順がない"
+      no "$writer に yomiyasu の推敲手順がない"
     fi
   done
   for guide in formal-methods operation; do
@@ -237,7 +237,7 @@ function run(command, event) {
   return JSON.parse(execSync(command, {input: JSON.stringify({hook_event_name: event}), encoding: "utf8"}));
 }
 for (const [command, event] of commands) assert.deepEqual(run(command, event), {});
-const skill = join(home, ".agents/skills/ja-writing-humanizer");
+const skill = join(home, ".agents/skills/yomiyasu");
 mkdirSync(skill, {recursive: true});
 writeFileSync(join(skill, "SKILL.md"), "# 推敲用のスキル\n");
 const policies = commands.map(([command, event]) => {
@@ -246,7 +246,7 @@ const policies = commands.map(([command, event]) => {
   assert.equal(result.hookSpecificOutput?.hookEventName, event);
   return result.hookSpecificOutput.additionalContext;
 });
-assert.match(policies[0], /ja-writing-humanizer/);
+assert.match(policies[0], /yomiyasu/);
 assert.equal(new Set(policies).size, 1);
 NODE
 then ok "日本語を推敲するスキルの導入時だけ、3 製品に同じ指示が届く"

@@ -1,0 +1,4 @@
+# dotagents で固有の仕組みを指す用語。
+# 1行に1語。yomiyasu_lint.py / yomiyasu_check.py が自動で読み込む。
+ゲート
+台帳
