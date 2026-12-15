@@ -108,6 +108,11 @@ grep -q 'href="page.css"' "$PAGE" || { echo 'PR の図の見本が page.css を�
 if node "$FIG" shot >/dev/null 2>&1; then echo 'shot が引数なしで成功した' >&2; exit 1; fi
 
 # 書き出しは依存がある時だけ確かめる
+REF="$REPO/skills/x-present/figure/reference"
+for sample in example-hr.html visual.css example-hr.png; do
+  [[ -s "$REF/$sample" ]] || { echo "図解見本がありません: $sample" >&2; exit 1; }
+done
+
 DEPS="${DA_ADR_FIGURE_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/da-adr-figure}"
 if [[ -d "$DEPS/node_modules/playwright" ]]; then
   node "$FIG" build "$EXAMPLE" "$TMP/example.png" >/dev/null
@@ -119,6 +124,18 @@ if [[ -d "$DEPS/node_modules/playwright" ]]; then
     echo 'build が文字のあふれた図を成功扱いにした' >&2; exit 1
   fi
   [[ "$out" == *'あふれ'* ]] || { printf 'build のあふれの報告が違う:\n%s\n' "$out" >&2; exit 1; }
+
+  cp "$REF/example-hr.html" "$REF/visual.css" "$TMP/"
+  node "$FIG" shot "$TMP/example-hr.html" "$TMP/hr.png" >/dev/null
+  [[ -s "$TMP/hr.png" ]] || exit 1
+  printf '%s\n' '<svg width="80" height="80"><g transform="translate(76 0)"><text y="40">overflow</text></g></svg>' > "$TMP/svg.html"
+  if out="$(node "$FIG" shot "$TMP/svg.html" "$TMP/svg.png" 2>&1)" || [[ "$out" != *'あふれ'* ]]; then
+    echo "SVG の文字のあふれを検出できません: $out" >&2; exit 1
+  fi
+  printf '%s\n' '<link rel="stylesheet" href="missing.css">' > "$TMP/missing.html"
+  if out="$(node "$FIG" shot "$TMP/missing.html" "$TMP/missing.png" 2>&1)" || [[ "$out" != *'スタイルシート'* ]]; then
+    echo "CSS の読み込み失敗を検出できません: $out" >&2; exit 1
+  fi
 
   cp "$REPO/skills/x-present/figure/reference/page.css" "$TMP/page.css"
   cp "$PAGE" "$TMP/page.html"

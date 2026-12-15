@@ -1,16 +1,16 @@
-// ADR を、先頭の要約と、判断ごとのカードの 1 枚にする。中身は JSON の定義 1 ファイルに書く。
+// HTML・SVG の図は shot、従来のカード形式は JSON から build で描く。
 //   node figure.mjs setup                      依存を ~/.cache/da-adr-figure に入れる（初回だけ）
 //   node figure.mjs check <figure.json>        定義の形だけ検査する（依存パッケージ不要）
 //   node figure.mjs html  <figure.json> <out.html>   HTML を書く（依存パッケージ不要）
 //   node figure.mjs build <figure.json> <out.png>    HTML と PNG を書き、文字があふれていたら失敗する
-//   node figure.mjs shot  <page.html> <out.png>      PR・設計の図（reference/page.css を使う HTML）を PNG にし、文字があふれていたら失敗する
+//   node figure.mjs shot  <page.html> <out.png>      HTML・SVG の図を PNG にし、文字があふれていたら失敗する
 // 定義の書き方は reference/figure-format.md。出力はすべて引数で指定した場所に書く。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // 依存（node_modules）はスキルの外に置く。スキルのディレクトリはリンクで配られ、中身がすべて lint される。
@@ -225,7 +225,7 @@ async function build(f, html, png) {
   } finally { await browser.close(); }
 }
 
-// PR・設計の図は 1 枚の HTML に reference/page.css の部品で描く。幅は page.css の body で決まり、高さは中身で決まる
+// 幅は各図の CSS、高さは中身で決まる。
 async function shot(html, png) {
   if (!fs.existsSync(path.join(DEPS, 'node_modules', 'playwright'))) {
     console.error(`依存が無い。先に: node ${path.join(HERE, 'figure.mjs')} setup`); process.exit(1);
@@ -234,10 +234,32 @@ async function shot(html, png) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 200 }, deviceScaleFactor: 2 });
-    await page.goto('file://' + path.resolve(html));
-    const over = await page.evaluate(() => [...document.querySelectorAll('.box, .note, h1')]
-      .filter((e) => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1)
-      .map((e) => e.textContent.trim().slice(0, 40)));
+    // Chromium はファイルの取得に失敗しても link.sheet を作ることがある。
+    const failedStyles = new Set();
+    page.on('requestfailed', request => {
+      if (request.resourceType() === 'stylesheet') failedStyles.add(request.url());
+    });
+    page.on('response', response => {
+      if (response.request().resourceType() === 'stylesheet' && response.status() >= 400)
+        failedStyles.add(response.url());
+    });
+    await page.goto(pathToFileURL(html).href);
+    if (failedStyles.size) throw new Error('スタイルシートを読み込めません: ' + [...failedStyles].join(', '));
+    const over = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const missing = [...document.querySelectorAll('link[rel~="stylesheet"]')].find(link => !link.sheet);
+      if (missing) throw new Error('スタイルシートを読み込めません: ' + missing.getAttribute('href'));
+      const out = [...document.querySelectorAll('.box, .note, h1, .band, .band *:not(svg, svg *), [data-check]')]
+        .filter(e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1);
+      // SVG 内の文字は scrollWidth で検出できない。変換後の座標で表示領域と比べる。
+      for (const label of document.querySelectorAll('svg text')) {
+        const rect = label.getBoundingClientRect();
+        const frame = label.ownerSVGElement.getBoundingClientRect();
+        if (rect.left < frame.left - 1 || rect.right > frame.right + 1 ||
+            rect.top < frame.top - 1 || rect.bottom > frame.bottom + 1) out.push(label);
+      }
+      return out.map(e => e.textContent.trim().slice(0, 40));
+    });
     await page.screenshot({ path: png, fullPage: true });
     if (over.length) {
       console.error(`文字が枠からあふれた（${png} は確認用に書いた）:\n- ` + over.join('\n- '));

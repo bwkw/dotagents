@@ -94,6 +94,8 @@ metadata:
 
 ## Step 4. 報告する
 
+発生順や依存関係が答えを左右する場合は、調査範囲内の観測結果と根拠を `x-present` に渡し、現象と原因の関係を図で示す。仮説は明記する。調査の予算、出力先、書き込み制限を守り、図を作れない場合は同じ関係を本文で伝える。
+
 `${CLAUDE_SKILL_DIR}/reference/evidence-rules.md` に従う。
 
 ```markdown
