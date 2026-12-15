@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>架空の例　人事データの取込後に何を残すか</title>
+<link rel="stylesheet" href="visual.css">
+<style>
+  .issue p + p { margin-top: 14px; }
+  .decision { --key: 9em; }
+  .scale { display: flex; justify-content: space-between; font-size: 20px; }
+  .track { display: flex; align-items: center; gap: 22px; font-size: 20px; }
+  .bar { height: 22px; background: linear-gradient(transparent 5px, currentColor 5px 17px, transparent 17px); border-radius: 8px; position: relative; }
+  .bar::after { content: ""; position: absolute; right: 0; top: 0; width: 22px; height: 22px; background: currentColor; border-radius: 50%; }
+</style>
+</head>
+<body>
+<h1>人事データの取込後に、どの情報をいつまで残す？　〈架空の例〉</h1>
+<section class="band context">
+  <div class="label"><small>01</small>背景</div>
+  <div>
+    <h2>同じファイルを取り込んでも、担当者によって確認する内容が違う</h2>
+    <div class="split">
+      <svg viewBox="0 0 480 150" role="img" aria-label="人事システムからCSVを取り込み、3つの用途に使う">
+        <g stroke="currentColor" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M27 91a21 21 0 0 1 0-42 32 32 0 0 1 62-3 23 23 0 0 1 0 45Z"/>
+          <path d="M135 69H220m-10-9 10 9-10 9"/>
+          <rect x="246" y="24" width="74" height="90" rx="6" fill="white"/>
+          <path d="M257 43h52m-52 19h52m-52 19h52m-52 19h52m-33-44v44"/>
+          <path d="M344 69H470m-10-9 10 9-10 9M386 69V22H470m-10-9 10 9-10 9M386 69V116H470m-10-9 10 9-10 9"/>
+        </g>
+        <text x="3" y="137">人事システム</text>
+        <text x="146" y="53">取込</text>
+        <text x="260" y="141">CSV</text>
+      </svg>
+      <div>
+        <div class="pair"><strong>人事担当</strong>入力に誤りがあった行を修正する</div>
+        <div class="pair"><strong>管理者</strong>週末に取込件数を確認する</div>
+        <div class="pair"><strong>運用担当</strong>失敗した日時を調べる</div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="band issue">
+  <div class="label"><small>02</small>課題</div>
+  <div>
+    <h2>毎回すべての行を保存すると、修正済みの行の個人情報も残り続ける</h2>
+    <div class="split">
+      <svg viewBox="0 0 480 150" role="img" aria-label="取込のたびにファイルの写しが1つずつ増える">
+        <g id="file" stroke="currentColor" stroke-width="3" fill="white">
+          <rect x="20" y="10" width="76" height="92" rx="6"/>
+          <path d="M30 30h56m-56 19h56m-56 19h56m-56 19h56m-32-46v46"/>
+        </g>
+        <use href="#file" x="152"/><use href="#file" x="304"/>
+        <path d="M120 56h28m-14-14v28M272 56h28m-14-14v28M420 56h48m-12-10 12 10-12 10" stroke="currentColor" stroke-width="4"/>
+        <text x="29" y="135">前々回</text><text x="190" y="135">前回</text><text x="342" y="135">今回</text>
+      </svg>
+      <div>
+        <p><strong>全行を保存し続けると</strong><br>不要になった氏名や連絡先が蓄積する。</p>
+        <p><strong>取込結果をまとめて消すと</strong><br>週末に件数や失敗の有無を確認できない。</p>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="band decision">
+  <div class="label"><small>03</small>決めたこと</div>
+  <div>
+    <h2>修正用の明細と週末の照合に使う記録で、保存期間を分ける</h2>
+    <!-- 横軸は架空の 28 日間。期限を変えたらラベルと棒の比率を一緒に直す。 -->
+    <div class="pair"><span></span><div class="scale"><span>取込時</span><span>7日</span><span>14日</span><span>21日</span><span>28日</span></div></div>
+    <div class="pair"><strong>各行の明細</strong><div class="track"><span class="bar" style="width:25%;color:var(--green)"></span>7日後に削除</div></div>
+    <div class="pair"><strong>日時・成否・件数</strong><div class="track"><span class="bar" style="width:100%;color:var(--blue)"></span></div></div>
+    <p class="foot">取込から28日後に実行記録も消す。明細を消した後も、記録が残る間は件数と成否を確認できる。</p>
+  </div>
+</section>
+</body>
+</html>
