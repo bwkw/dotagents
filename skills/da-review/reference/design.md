@@ -35,6 +35,7 @@
 |---|---|
 | `${CLAUDE_SKILL_DIR}/reference/verification.md` | 反証（Step 5）に入る時 |
 | `${CLAUDE_SKILL_DIR}/reference/silent-failure-patterns.md` | 計画がフォールバック・共有の既定値・不可逆な操作を持ち込む時 |
+| `${CLAUDE_SKILL_DIR}/reference/gaps-between-states.md` | 計画が書き込み・外部送信・移行・外部からの入力のどれかを含む時 |
 | `${CLAUDE_SKILL_DIR}/reference/report-format.md` | 報告を書く時。バケット分けと見せ方 |
 | `CLAUDE.md`、`AGENTS.md`、`.claude/rules/*` | リポジトリにあれば。プロジェクト自身の規約が基準 |
 | 計画が名指しするコード | 高リスクの主張については必ず。Step 2 参照 |
