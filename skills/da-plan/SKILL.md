@@ -27,7 +27,7 @@ metadata:
 |---|---|
 | 設計の相談 | 既知の制約で決められれば推奨案と理由を返す。壁打ちを頼まれた時や、責任境界・失敗時の挙動などで人の選択が設計を変える時は、下の面談と図解へ |
 | 依頼文の推敲 | 元の依頼と範囲を維持し、調べる一次資料、確かめる方法、成功の観測を具体化する。実験で決められる点と利用者が選ぶ点を分け、コピーして使える依頼文で終える |
-| 仕様・実装計画の新規作成または更新 | `${CLAUDE_SKILL_DIR}/reference/spec.md`。プロファイルの `spec_system` と `${CLAUDE_SKILL_DIR}/reference/spec-system.md` から保存先・規則・検査を解決する。既存の変更を能力と対象で探す |
+| 仕様・実装計画の新規作成または更新 | `${CLAUDE_SKILL_DIR}/reference/spec.md`。プロファイルの `spec_system` と `${CLAUDE_SKILL_DIR}/reference/spec-system.md` から保存先・規則・検査を解決する。既存の変更を能力と対象で探す。書き込み・外部送信・移行・外部入力を含むなら `${CLAUDE_SKILL_DIR}/reference/gaps-between-states.md` の判断も残す |
 | レビュー報告から修正計画を作成 | `${CLAUDE_SKILL_DIR}/reference/findings.md`。所見の採否と順序を決め、修正計画の既存規約を探す。規約が無い時は `docs/fix-plans/<date>-<branch>.md`。仕様用の保存先と区別する |
 
 ## 面談と図解
