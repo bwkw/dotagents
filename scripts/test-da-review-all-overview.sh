@@ -125,6 +125,37 @@ require "$REPO/skills/da-review/reference/fan-out.md" '業務の流れを見る�
 require "$REPO/skills/_shared/finding-discipline.md" '例外 3' "差分が原因で差分の外に出る問題を残す例外"
 printf '✓ 関連表を層の前に作り、全行の判定で閉じます\n'
 
+# あるべき形は関連表より先に、差分の実装から独立して書く。後に書くと、実装の説明になる。
+IDEAL="$REPO/skills/_shared/ideal-form.md"
+FORMAL="$REPO/skills/_shared/formal-methods.md"
+for skill in da-review da-plan da-implement; do
+  for shared in ideal-form formal-methods related-scope; do
+    [[ "$REPO/skills/$skill/reference/$shared.md" -ef "$REPO/skills/_shared/$shared.md" ]] || {
+      echo "$skill から $shared.md を開けません" >&2; exit 1;
+    }
+  done
+  require "$REPO/skills/$skill/SKILL.md" 'reference/ideal-form.md' "$skill からあるべき形の手順に到達"
+  require "$REPO/skills/$skill/SKILL.md" 'reference/formal-methods.md' "$skill から定理証明の手順に到達"
+done
+for guide in "$DIFF" "$REPO/skills/da-review/reference/design.md"; do
+  require "$guide" 'ideal-form.md' "$guide からあるべき形の手順に到達"
+  require "$guide" 'formal-methods.md' "$guide から定理証明の手順に到達"
+done
+ideal_line="$(grep -n '^### あるべき形を書く' "$DIFF" | cut -d: -f1 || true)"
+[[ -n "$ideal_line" ]] && (( ideal_line < create_line )) || {
+  echo "あるべき形を関連表より先に書く順になっていません" >&2; exit 1;
+}
+for question in 目的 変えられない事実 全体への影響 他社と標準; do
+  require "$IDEAL" "| **$question** |" "あるべき形の問い: $question"
+done
+for requirement in 'sorry' '#print axioms' '実装の enum' '証明していない'; do
+  require "$FORMAL" "$requirement" "定理証明の条件: $requirement"
+done
+for question in 値の比べ先 新しく通る対象; do
+  require "$SCOPE" "**$question**" "関連表の問い: $question"
+done
+printf '✓ あるべき形を先に書き、定理証明と関連表へつなぎます\n'
+
 # 担当外にも変更があるリポジトリで、ファイル名をそのまま渡して計測する。
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT

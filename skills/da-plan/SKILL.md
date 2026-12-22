@@ -30,6 +30,8 @@ metadata:
 | 仕様・実装計画の新規作成または更新 | `${CLAUDE_SKILL_DIR}/reference/spec.md`。プロファイルの `spec_system` と `${CLAUDE_SKILL_DIR}/reference/spec-system.md` から保存先・規則・検査を解決する。既存の変更を能力と対象で探す。書き込み・外部送信・移行・外部入力を含むなら `${CLAUDE_SKILL_DIR}/reference/gaps-between-states.md` の判断も残す |
 | レビュー報告から修正計画を作成 | `${CLAUDE_SKILL_DIR}/reference/findings.md`。所見の採否と順序を決め、修正計画の既存規約を探す。規約が無い時は `docs/fix-plans/<date>-<branch>.md`。仕様用の保存先と区別する |
 
+設計の相談と仕様の作成では、**案を出す前に** `${CLAUDE_SKILL_DIR}/reference/ideal-form.md` の 4 つの問いに答え、守る決まりと、影響が届く相手の関連表（`${CLAUDE_SKILL_DIR}/reference/related-scope.md`）を作る。案は守る決まりを満たすかで比べる。決まりが状態の組み合わせ・日付・金額・権限・操作の順序に当たるなら、`${CLAUDE_SKILL_DIR}/reference/formal-methods.md` で確かめ方まで決め、案ごとに反例を探す。
+
 ## 面談と図解
 
 1. 実装や仕様で確かめられる事実を先に調べる。面談には導入済みの `grilling` を使う。手元になくても、前提のそろった問いに選択肢・推奨・理由を添え、人の回答を待つ。回答に依存する問いは次の回へ送る。既に答えたことは聞き直さない。
