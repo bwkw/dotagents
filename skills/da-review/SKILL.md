@@ -1,13 +1,15 @@
 ---
 name: da-review
-description: 設計や仕様に穴がないか、PR や手元の差分をレビューする時に使う。設計では不可逆な判断と移行順、差分では意図・層をまたぐ影響・反証を調べ、両方なら懸念と実装の対応を示す。
+description: 設計や仕様に穴がないか、PR や手元の差分をレビューする時に使う。業務のあるべき形を先に決め、設計・実装との差、不可逆な判断、層をまたぐ影響を調べ、決まりは証明や反例で確かめる。
 argument-hint: "[設計書・change-id | PR URL・base・パス・all | 設計と差分]"
 allowed-tools: Read, Grep, Glob, Write, Skill, Task, Artifact, WebFetch, Bash(git:*), Bash(gh:*), Bash(pnpm:*), Bash(npm:*), Bash(npx:*), Bash(yarn:*), Bash(make:*), Bash(bundle:*)
 metadata:
   source: bwkw/dotagents
 ---
 
-# /da-review — 設計と差分の所見を返す
+# /da-review — あるべき形との差を返す
+
+「この差分は正しいか」の前に「本来どうあるべきか」を問う。あるべき形を先に書き、設計や実装との差を所見にする。
 
 **レビューは読み取り専用。** コード・設定・設計書を変更しない。成果物は所見と、対象と持ち主に応じた概要・行コメントの下書き。投稿は下書きへの明示の指示があった時だけ行う。
 
@@ -23,7 +25,8 @@ metadata:
 
 常に依頼と対象を読む。`${CLAUDE_SKILL_DIR}` はこのスキルのディレクトリ。変数を展開しないホストではこのファイルの親から解決し、対象に対応する手順だけを開く。
 
-- **設計**は `${CLAUDE_SKILL_DIR}/reference/design.md`。仕様の規約は `${CLAUDE_SKILL_DIR}/reference/spec-system.md` に従い、`spec_system` の validator と禁止コマンドを照合する。コードを開いて裏付ける予算は25ファイル。不可逆になる瞬間と移行順を示し、必ず **🧱 Landing plan** に着地ごとの **What gates it** を含める。書き込み・外部送信・移行・外部入力を含むなら `${CLAUDE_SKILL_DIR}/reference/gaps-between-states.md` で「あいだ」ごとの判断を確かめる。並行や再試行など操作順が争点なら一時モデルを調べ、反例・探索上限・実装での観測を所見に添える。
+- **あるべき形**は設計でも差分でも最初に `${CLAUDE_SKILL_DIR}/reference/ideal-form.md` に従って書く。守る決まりが状態の組み合わせ・日付・金額・権限・操作の順序に当たるなら、`${CLAUDE_SKILL_DIR}/reference/formal-methods.md` で証明・モデル・生成テストから確かめ方を選び、反例の探索まで行う。
+- **設計**は `${CLAUDE_SKILL_DIR}/reference/design.md`。仕様の規約は `${CLAUDE_SKILL_DIR}/reference/spec-system.md` に従い、`spec_system` の validator と禁止コマンドを照合する。コードを開いて裏付ける予算は25ファイル。不可逆になる瞬間と移行順を示し、必ず **🧱 Landing plan** に着地ごとの **What gates it** を含める。書き込み・外部送信・移行・外部入力を含むなら `${CLAUDE_SKILL_DIR}/reference/gaps-between-states.md` で「あいだ」ごとの判断を確かめる。
 - **差分・PR** は `${CLAUDE_SKILL_DIR}/reference/diff.md`。意図、対象 head、担当する層と差分の行数を確かめ、下の分担条件を適用する。
 - **設計と差分の両方**を指定されたら両方の手順を使う。設計の約束・「あいだ」の判断・着地の条件ごとに、実装側の該当箇所と確認結果を対応づける。所見の重複はまとめ、設計では想定できても現時点の実装で確かめられなかった点を明記する。
 
@@ -35,7 +38,7 @@ inline は各 `x-review-<layer>` を同じ文脈で呼び、`inline, no subagent
 
 ## 根拠の扱いと完了条件
 
-各所見に、対象の `path/file:L42`、影響、反証の結果を添える。実行して観測した結果、静的な裏付け、未判定を区別する。外部の主張には一次資料の URL を付ける。選んだ経路の完了条件を満たし、未確認の範囲を返す。
+各所見に、対象の `path/file:L42`、影響、反証の結果を添える。実行して観測した結果、静的な裏付け、未判定を区別する。外部の主張には一次資料の URL を付ける。守る決まりごとに、証明した・反例が出た・列挙や生成テストで試した・読んだだけ、のどれかを付ける。選んだ経路の完了条件を満たし、未確認の範囲を返す。
 
 変更概要は、同じ利用場面の変更前後から始める。どこまで追い、何を図・表・文で示すかは `${CLAUDE_SKILL_DIR}/reference/overview-artifact.md` の問いに照らして決める。他人の PR では回答の冒頭に「誰の何がどう変わるか」と概要ページへのリンクを置き、続けてユーザーの口調のコメント下書きを返す。投稿を頼まれたら対象の PR・head・行を照合し、指示された範囲だけ投稿する。承認・変更要求にはその状態を指定する本人の指示が要る。
 
