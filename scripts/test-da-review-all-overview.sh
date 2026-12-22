@@ -97,6 +97,34 @@ for skill in da-review x-review-backend x-review-frontend x-review-infra; do
 done
 printf '✓ 設計・通常版・簡略版から業務イベントの手順と事例集を参照できます\n'
 
+# 関連表は層に分ける前に 1 回だけ作り、すべての行に判定が付くまで閉じない。
+# 定義の写しがあると片方だけ直され、作る側と閉じる側で見る方向がずれる。
+SCOPE="$REPO/skills/_shared/related-scope.md"
+for skill in da-review x-review-backend x-review-frontend x-review-infra; do
+  [[ "$REPO/skills/$skill/reference/related-scope.md" -ef "$SCOPE" ]] || {
+    echo "$skill から関連表の定義を開けません" >&2; exit 1;
+  }
+done
+for guide in "$DIFF" "$REPO/skills/da-review/reference/"{fan-out,design-checklist}.md "$REPO"/skills/_shared/{review-process,review-process-brief,business-event,report-format}.md; do
+  require "$guide" 'related-scope.md' "$guide から関連表の定義に到達"
+done
+for direction in 同じ操作の別の入口 同じ決まりの別の場所 データの行き先 同じ扱いを受ける別の対象 すでにあるもの 決めたこと; do
+  require "$SCOPE" "| **$direction** |" "関連を探す方向: $direction"
+done
+for verdict in 問題なし 所見 未確認 対象外; do
+  require "$SCOPE" "| **$verdict** |" "関連表の判定: $verdict"
+done
+create_line="$(grep -n '^### 関連表を作る' "$DIFF" | cut -d: -f1 || true)"
+layer_line="$(grep -n '^## Step 3. 層のレビュー' "$DIFF" | cut -d: -f1 || true)"
+close_line="$(grep -n '^### 関連表を閉じる' "$DIFF" | cut -d: -f1 || true)"
+[[ -n "$create_line" && -n "$layer_line" && -n "$close_line" ]] &&
+  (( create_line < layer_line && layer_line < close_line )) || {
+    echo "関連表を層の前に作り、層の後に閉じる順になっていません" >&2; exit 1;
+  }
+require "$REPO/skills/da-review/reference/fan-out.md" '業務の流れを見る役' "業務担当の役"
+require "$REPO/skills/_shared/finding-discipline.md" '例外 3' "差分が原因で差分の外に出る問題を残す例外"
+printf '✓ 関連表を層の前に作り、全行の判定で閉じます\n'
+
 # 担当外にも変更があるリポジトリで、ファイル名をそのまま渡して計測する。
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
