@@ -19,18 +19,12 @@ require() {
 
 # スキルにその段階があり、参照ファイルを指している。
 require "$SKILL" '${CLAUDE_SKILL_DIR}/reference/diff.md' "差分の経路"
-# 入口で選んだ段を下位の手順が判定し直すと、小さい差分の明示依頼が読む順序で割れる。
 for guide in "$DIFF" "$REPO/skills/da-review/reference/fan-out.md"; do
-  if grep -Eq '1,000 行|1000 行' "$guide"; then
-    echo "$guide に分担の閾値が重複しています。入口の「差分レビューの分担」を参照してください" >&2
-    exit 1
-  fi
   require "$guide" '../SKILL.md#差分レビューの分担' "分担を決める入口への参照"
 done
 require "$SKILL" '## 差分レビューの分担' "分担の正本"
 require "$DIFF" "## Step 5. 1 枚の概要ページ" "概要を出す専用の段階"
 require "$DIFF" "overview-artifact.md" "概要の中身を定める参照ファイル"
-require "$DIFF" "Claude Code では Artifact、Cursor では Canvas" "ホストごとの入れ物"
 
 # どの入れ物も名前が出ていて、黙って何も出さないホストが無い。
 require "$REFERENCE" "Claude Code" "Claude Code の入れ物"
@@ -69,21 +63,21 @@ for view in 業務フロー図 状態遷移図 シーケンス図 アーキテ�
   }
 done
 backend="$REPO/skills/x-review-backend"
-for route in review-process-brief.md review-process.md; do
-  grep -F "$route" "$backend/SKILL.md" | grep -F 'perspectives.md' > /dev/null || {
-    echo "$route から BE のレビュー観点に到達できません" >&2; exit 1;
-  }
+for layer in backend frontend infra; do
+  for guide in review-process.md perspectives.md; do
+    require "$REPO/skills/x-review-$layer/SKILL.md" "\${CLAUDE_SKILL_DIR}/reference/$guide" "$layer の層から $guide への到達"
+  done
 done
 require "$backend/reference/perspectives.md" '差分外の受信側' "一括処理で呼び出し先の取得・変換を確認する観点"
 
-# 単層の簡略版は通常版を開かない。設計を含む各入口から同じ手順と事例集を読めること。
+# 設計と差分の各入口から、同じ手順と事例集を読めること。
 for skill in da-review x-review-backend x-review-frontend x-review-infra; do
   refs="$REPO/skills/$skill/reference"
   [[ "$refs/measure-diff.sh" -ef "$REPO/skills/_shared/measure-diff.sh" ]] || { echo "$skill の差分計測を呼べません" >&2; exit 1; }
   if [[ "$skill" == da-review ]]; then
     routes=(design-checklist.md)
   else
-    routes=(review-process.md review-process-brief.md)
+    routes=(review-process.md)
   fi
   for route in "${routes[@]}"; do
     require "$refs/$route" 'business-event.md' "$skill/$route の業務イベントの参照"
@@ -95,7 +89,7 @@ for skill in da-review x-review-backend x-review-frontend x-review-infra; do
   }
   require "$refs/business-event.md" 'hr-cases.md' "人事・労務の事例への経路"
 done
-printf '✓ 設計・通常版・簡略版から業務イベントの手順と事例集を参照できます\n'
+printf '✓ 設計と差分の両方から業務イベントの手順と事例集を参照できます\n'
 
 # 関連表は層に分ける前に 1 回だけ作り、すべての行に判定が付くまで閉じない。
 # 定義の写しがあると片方だけ直され、作る側と閉じる側で見る方向がずれる。
@@ -105,7 +99,7 @@ for skill in da-review x-review-backend x-review-frontend x-review-infra; do
     echo "$skill から関連表の定義を開けません" >&2; exit 1;
   }
 done
-for guide in "$DIFF" "$REPO/skills/da-review/reference/"{fan-out,design-checklist}.md "$REPO"/skills/_shared/{review-process,review-process-brief,business-event,report-format}.md; do
+for guide in "$DIFF" "$REPO/skills/da-review/reference/"{fan-out,design-checklist}.md "$REPO"/skills/_shared/{review-process,business-event,report-format}.md; do
   require "$guide" 'related-scope.md' "$guide から関連表の定義に到達"
 done
 for direction in 同じ操作の別の入口 同じ決まりの別の場所 データの行き先 同じ扱いを受ける別の対象 すでにあるもの 決めたこと; do
@@ -129,9 +123,9 @@ printf '✓ 関連表を層の前に作り、全行の判定で閉じます\n'
 IDEAL="$REPO/skills/_shared/ideal-form.md"
 FORMAL="$REPO/skills/_shared/formal-methods.md"
 for skill in da-review da-plan da-implement; do
-  for shared in ideal-form formal-methods related-scope; do
-    [[ "$REPO/skills/$skill/reference/$shared.md" -ef "$REPO/skills/_shared/$shared.md" ]] || {
-      echo "$skill から $shared.md を開けません" >&2; exit 1;
+  for shared in ideal-form.md formal-methods.md related-scope.md explore-states.mjs; do
+    [[ "$REPO/skills/$skill/reference/$shared" -ef "$REPO/skills/_shared/$shared" ]] || {
+      echo "$skill から $shared を開けません" >&2; exit 1;
     }
   done
   require "$REPO/skills/$skill/SKILL.md" 'reference/ideal-form.md' "$skill からあるべき形の手順に到達"
@@ -151,6 +145,24 @@ done
 for requirement in 'sorry' '#print axioms' '実装の enum' '証明していない'; do
   require "$FORMAL" "$requirement" "定理証明の条件: $requirement"
 done
+# 条件の写しがあると片方だけ直され、狭い方を読んだ手順が形式検証を飛ばす。
+for route in "$REPO"/skills/{da-review,da-plan,da-implement}/SKILL.md "$REPO"/skills/da-review/reference/{design,diff}.md; do
+  require "$route" '「使う条件」' "$route が条件の定義を指す"
+  require "$route" '決まりの確かめ方' "$route が結果の表を求める"
+  require "$route" '必' "$route が必須と書く"
+  if grep -Eq '状態の組み合わせ・日付' "$route"; then
+    echo "$route に形式検証の条件の写しがあります。formal-methods.md だけに書きます" >&2; exit 1
+  fi
+done
+require "$REPO/skills/da-review/reference/design-checklist.md" '決まりの確かめ方' "設計レビューの骨格に結果の表がある"
+require "$REPO/skills/da-plan/reference/spec.md" '「決まりの確かめ方」の表を設計の節に残す' "仕様に結果の表が残る"
+require "$REPO/skills/_shared/report-format.md" '決まりの確かめ方' "必須項目に結果の表がある"
+# 許可が無いと、手順どおり「回避せず止まる」ので、証明も探索も実行されない。
+for skill in da-review da-plan; do
+  for tool in node lean; do
+    require "$REPO/skills/$skill/SKILL.md" "Bash($tool:*)" "$skill が $tool を実行できる"
+  done
+done
 for question in 値の比べ先 新しく通る対象; do
   require "$SCOPE" "**$question**" "関連表の問い: $question"
 done
@@ -169,7 +181,7 @@ printf '1\n2\n3\n' > 'input 1.txt'
 git add .
 git -c user.name=test -c user.email=test@example.invalid commit -qm 変更
 
-for route in "$REPO"/skills/x-review-*/SKILL.md "$REPO"/skills/_shared/review-process{,-brief}.md; do
+for route in "$REPO/skills/_shared/review-process.md"; do
   require "$route" '${CLAUDE_SKILL_DIR}/reference/measure-diff.sh' "$route から担当範囲の計測に到達"
 done
 measure="$REPO/skills/da-review/reference/measure-diff.sh"

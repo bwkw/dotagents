@@ -1,11 +1,11 @@
 # Notion の ADR DB に書く
 
-Notion を指定された場合と、保存先が未指定の新規 ADR で `adr_system.notion.default: true` の場合に使う。プロファイルに `adr_system.notion` が無ければ止まり、置き場所を聞く。
+プロファイルに `adr_system.notion` が無ければ止まり、置き場所を聞く。
 
 ## 本文の形とページの作り方を分ける
 
 - **本文の形は `adr-shape.md` に従う。** リポジトリの Notion テンプレートの節（文脈、結論、代替案など）や、テンプレートの要約（画像生成のプロンプト）は使わない
-- **ADR の要否とページの扱いは `adr_system.notion.page_rules` に従う。** チームに要否の基準があれば、その基準で判断する。 題の形、プロパティ（公開、作成日、執筆者、タグ、採用状況）、テンプレートの当て方、公開の手順。タグは選択肢を挙げて開発者に選んでもらい、推測で付けない。公開は開発者が中身に OK を出してから
+- **ADR の要否とページの扱いは `adr_system.notion.page_rules` に従う。** チームに要否の基準があれば、その基準で判断する。題の形、プロパティ（公開、作成日、執筆者、タグ、採用状況）、テンプレートの当て方、公開の手順も `page_rules` のとおりにする。タグは選択肢を挙げて開発者に選んでもらい、推測で付けない。公開するのは、開発者が中身に OK を出してからにする
 - プロパティ（採用状況のボタンなど）は本文ではないので、本文を置き換えても残る
 
 ## 本番後に追記するとき
@@ -23,5 +23,5 @@ Notion を指定された場合と、保存先が未指定の新規 ADR で `adr
 3. 新規ページ、または更新した判断に合わせて図の修正が必要なときは、`x-present` で図を書き出し、Notion に上げる
    - `notion-create-file-upload` でアップロード先を作り、返ってきた `upload_url` に、`upload_headers` を付けて `curl -F "file=@figure.png;type=image/png"` で送る
    - 「先に結論の要約」の先頭に `<image source="file-upload://<file_upload_id>" />` を置き、その後に背景と課題の段落、判断と 1 対 1 の箇条を書く（`adr-shape.md` の要約の行）
-   - 図を差し替えるときは、`notion-fetch` で見た画像の行（`notion-file-block://...`）をそのまま `old_str` にする。`file-upload://` の形では当たらない
+   - 図を差し替えるときは、`notion-fetch` で見た画像の行（`notion-file-block://...`）をそのまま `old_str` にする。`file-upload://` の形で指定しても一致しない
 4. `notion-fetch` で読み直し、構成と画像の位置を確かめる

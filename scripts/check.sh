@@ -93,6 +93,9 @@ step "シェル構文と bash 4 構文の不使用" syntax
 step "CLAUDE.md が AGENTS.md へのリンクのまま" symlink_intact
 step "配るスクリプトがすべて実行可能" executable_bits
 step "スキルの lint（不変条件、予算、エージェント、上書き範囲）" ./scripts/verify-skills.sh
+step "操作順の探索が反例と未完了を成功にしない" node scripts/test-explore-states.mjs
+step "同じ決まりが 2 つのファイルに無い" node scripts/check-single-source.mjs
+step "写しの検査が落ちるべき時に落ちる" node scripts/test-single-source.mjs
 step "da-review の概要出力の契約" ./scripts/test-da-review-all-overview.sh
 step "x-present が壊れたシナリオを撮影前に弾く" ./scripts/test-da-demo-video.sh
 step "x-present が壊れた定義と文字のあふれを弾く" ./scripts/test-da-adr-figure.sh
