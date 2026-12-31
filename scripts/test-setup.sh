@@ -159,9 +159,18 @@ hook_timeout() { # <event> <substring>
   ' "$FAKE/.claude/settings.json" "$1" "$2"
 }
 st="$(hook_timeout Stop dotagents-verify-gate)"
-[[ "$st" != "absent" ]] && (( st > 780 )) \
-  && ok "Stop hook の timeout はゲートの最悪値（600+180）を超える（${st} 秒）" \
-  || no "Stop hook の timeout が ${st} -- harness に殺されるとブロックしないので素通しになる"
+# 数字を直書きすると、プロファイルだけが変わった時に気づけない。既定の 300+120 も下限に含める。
+worst="$(node -e '
+  const fs = require("fs"), path = require("path"), d = process.argv[1];
+  const w = fs.readdirSync(d).filter((f) => f.endsWith(".json") && f !== "_schema.json").map((f) => {
+    const p = JSON.parse(fs.readFileSync(path.join(d, f), "utf8"));
+    return (p.timeout_total ?? 300) + Math.max(120, ...(p.checks ?? []).map((c) => c.timeout ?? 120));
+  });
+  console.log(Math.max(420, ...w));' "$REPO/profiles")"
+[[ "$st" != "absent" && "$worst" =~ ^[0-9]+$ && "$st" -gt "$worst" ]] \
+  && ok "Stop hook の timeout（${st} 秒）はどのプロファイルの最悪値（${worst} 秒）も超える" \
+  || no "Stop hook の timeout が ${st} 秒で、プロファイルの最悪値 ${worst} 秒以下 -- harness に殺されるとブロックしないので素通しになる"
+
 [[ "$(hook_timeout PreToolUse dotagents-lint-skill-frontmatter)" != "absent" ]] \
   && ok "lint hook も timeout を宣言している" \
   || no "lint hook に timeout が無い"

@@ -1,21 +1,14 @@
 #!/usr/bin/env bash
 # dotagents のインストーラ。
-#
 #   install [--dry-run] [--no-opinions]     スキルのリンク、hook のコピー、settings のマージ、
 #                                          リポジトリが配らなくなった導入物の削除
-#
-#     --no-opinions    機構（`hooks`）だけをマージし、settings テンプレートの $opinionKeys にある
-#                      キー（詳細テレメトリ、同梱・プラグインのスキルを黙らせる skillOverrides）を省く。
-#                      利用者は作者一人なので既定で有効。同梱スキルに手を出したくない機械でだけ使う。
+#     --no-opinions    `hooks` だけをマージし、settings テンプレートの $opinionKeys にあるキーを省く
 #   status                                  何が入っていて最新か
 #   doctor                                  ずれと故障の診断
 #   uninstall [--dry-run]                   入れたものだけを正確に外す
 #
-# スキルはシンボリックリンクにする。編集がすぐ効くため。Cursor と Codex は ~/.agents/skills を直接読む。
-# Codex のサブエージェントは TOML しか読まないので agents/*.md から生成し、hook は Claude Code と同じ定義を
-# ~/.codex/hooks.json に入れる（docs/decisions.md の決定 39）。
-# hook はコピーにする。宙に浮いた hook のリンクは 127 で終わり、Claude Code はそれを非ブロックと
-# 扱うので、ガードレールが閉じずに開く。docs/decisions.md を参照。
+# スキルは編集がすぐ効くようリンクにする。hook はコピーにする。リンクが切れた hook は 127 で終わり、
+# Claude Code はそれを非ブロックと扱うので、ガードレールが開く。
 
 set -euo pipefail
 
@@ -24,27 +17,22 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AGENTS_SKILLS="$HOME/.agents/skills"
 CLAUDE_SKILLS="$HOME/.claude/skills"
 CLAUDE_HOOKS="$HOME/.claude/hooks"
-# 両方のエージェントのディレクトリへリンクする。Cursor が ~/.claude/agents/ も読むという根拠は
-# ドキュメントに無く（書かれているのは .cursor/agents/ と ~/.cursor/agents/）、実際に Cursor 側では
-# サブエージェントが見えていなかった。
+# Cursor からは ~/.claude/agents のサブエージェントが見えないので、両方にリンクする。
 CLAUDE_AGENTS="$HOME/.claude/agents"
 CURSOR_AGENTS="$HOME/.cursor/agents"
-# Codex は Markdown のエージェントを読まず、TOML だけを読む（~/.codex/agents/*.toml）。リンクできないので
-# 生成する。スキルは Codex も ~/.agents/skills を直接読むので何もしない（Cursor と同じ）。
+# Codex は TOML のエージェントしか読まないので、リンクせず生成する。
 CODEX_AGENTS="$HOME/.codex/agents"
 CODEX_MARK="# dotagents:generated"
 MANIFEST="$HOME/.claude/.dotagents-managed.json"
 
 DRY_RUN=0
-# 既定で有効。`--no-opinions` で切る。冒頭を参照。
 WITH_OPINIONS=1
 
-# マージ中の、絞り込んだ settings スニペットを置く。`set -e` でも `die` でも関数を途中で抜けるので、
-# どの終了経路でも消す。誰も消さない $TMPDIR の一時ファイルは、刈られないバックアップと同じ無限増殖になる。
+# 絞り込んだ settings の一時ファイル。`set -e` や `die` で途中で抜けても消えるよう trap に任せる。
 SETTINGS_SCRATCH=""
 trap '[[ -n "$SETTINGS_SCRATCH" ]] && rm -f "$SETTINGS_SCRATCH"' EXIT
 
-# チルダそのもの。インラインで \~ と書くと bash 3.2 の置換でバックスラッシュが残る。
+# 直接 \~ と書くと、bash 3.2 の置換でバックスラッシュが残る。
 TILDE="~"
 
 c_red=$'\033[31m'; c_green=$'\033[32m'; c_yellow=$'\033[33m'; c_dim=$'\033[2m'; c_off=$'\033[0m'
@@ -53,12 +41,11 @@ warn() { printf '%s!%s %s\n' "$c_yellow" "$c_off" "$1"; }
 bad()  { printf '%s✗%s %s\n' "$c_red" "$c_off" "$1"; }
 note() { printf '%s  %s%s\n' "$c_dim" "$1" "$c_off"; }
 run()  { if (( DRY_RUN )); then note "実行予定: $*"; else "$@"; fi; }
-# 起きたことを報告し、起きたはずのことは報告しない。「コピーした」と出す dry run は嘘になる。
+# dry run で「した」と報告しない。
 did()  { if (( DRY_RUN )); then note "予定: $1"; else ok "$1"; fi; }
 
 die() { bad "$1"; exit 1; }
 
-# リポジトリ内のスキルディレクトリ全部。_ で始まるもの（テンプレート、共有断片）は除く。
 skill_names() {
   local d
   for d in "$REPO"/skills/*/; do
@@ -88,25 +75,22 @@ agent_names() {
   done
 }
 
-# マニフェストの一覧を 1 行 1 件で出す。マニフェストが無いか壊れていれば失敗する。刈り取りは
-# `|| true` で空として扱い、uninstall は `set -e` で止まる（記録なしに外すものを決めない）。
+# マニフェストが無いか壊れていれば失敗する。刈り取りは空として扱い、uninstall はそこで止まる。
 manifest_list() {
   node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));(m[process.argv[2]]||[]).forEach(x=>console.log(x))' "$MANIFEST" "$1"
 }
 
-# シンボリックリンクを 1 段だけ解決する（macOS には既定で `readlink -f` が無い）。
+# 1 段だけ解決する。`readlink -f` は古い macOS に無い。
 link_target() { readlink "$1" 2>/dev/null || true; }
 
-# $1 が既に $2 を指すシンボリックリンクなら真。
 points_at() { [[ -L "$1" && "$(link_target "$1")" == "$2" ]]; }
 
-# ---------------------------------------------------------------- インストール
+# --- インストール
 
 link_skill() {
   local name="$1"
   local src="$REPO/skills/$name"
 
-  # 実体の入口: ~/.agents/skills/<name> -> <repo>/skills/<name>
   if [[ -e "$AGENTS_SKILLS/$name" && ! -L "$AGENTS_SKILLS/$name" ]]; then
     bad "$AGENTS_SKILLS/$name はこちらのものではない実ディレクトリ。置き換えない"
     return 1
@@ -118,8 +102,7 @@ link_skill() {
     did "リンク ~/.agents/skills/$name"
   fi
 
-  # リンクが要るのは Claude Code だけ。Cursor と Codex は ~/.agents/skills をそのまま読み（実測で確認）、
-  # 両方の経路から見えるスキルも一覧には 1 回しか出ない。docs/decisions.md を参照。
+  # Cursor と Codex は ~/.agents/skills を直接読むので、リンクが要るのは Claude Code だけ。
   local dest="$CLAUDE_SKILLS/$name"
   local rel="../../.agents/skills/$name"   # ~/.claude/skills/<n> -> ~/.agents/skills/<n>
   if [[ -e "$dest" && ! -L "$dest" ]]; then
@@ -138,8 +121,7 @@ link_agent() {
   local src="$REPO/agents/$name.md"
   local d dir label
 
-  # コピーではなくリンク。hook と違い、宙に浮いたエージェントのリンクは開く側に倒れない。解決できず
-  # general-purpose に落ちるだけで、それはトランスクリプトに見える。
+  # hook と違ってリンクでよい。切れても general-purpose に落ちるだけで、それは記録に見える。
   for dir in "$CLAUDE_AGENTS" "$CURSOR_AGENTS"; do
     d="$dir/$name.md"
     label="${dir/#$HOME/$TILDE}/$name.md"
@@ -156,7 +138,7 @@ link_agent() {
   done
 }
 
-# 生成物なので、中身が同じなら書かない。先頭行のマーカーの無い同名ファイルは他人のもので、preflight が断る。
+# 先頭行にマーカーの無い同名ファイルは他人のもので、preflight が断る。
 gen_codex_agent() {
   local name="$1" dest="$CODEX_AGENTS/$1.toml" want
   if codex_agent_current "$name"; then
@@ -174,7 +156,6 @@ codex_agent_current() {
 
 is_codex_generated() { [[ -f "$1" ]] && head -1 "$1" | grep -q "^$CODEX_MARK"; }
 
-# リポジトリから消えたエージェントは、放っておくとリンクが残って呼ばれ続ける。
 prune_agents() {
   local current recorded f name dir label
   local dirs=("$CLAUDE_AGENTS" "$CURSOR_AGENTS")
@@ -185,11 +166,10 @@ prune_agents() {
    [[ -d "$dir" ]] || continue
    label="${dir/#$HOME/$TILDE}"
    for f in "$dir"/*.md; do
-    # `-e` はリンクをたどるので、刈るべき「先が改名・削除されたリンク」でちょうど偽になる。`-L` も見る。
+    # `-e` は切れたリンクで偽になる。それも刈る対象なので `-L` も見る。
     [[ -e "$f" || -L "$f" ]] || continue
     name="$(basename "$f" .md)"
-    # 形（このリポジトリの agents/ を指すリンク）かマニフェストの記録でこちらのものと判断する。
-    # それ以外は他人のものなので触らない。
+    # このリポジトリを指すリンクか、マニフェストに記録のあるものだけを対象にする。
     if points_at "$f" "$REPO/agents/$name.md" || [[ " $recorded " == *" $name "* ]]; then
       [[ " $current " == *" $name "* ]] && continue
       [[ -L "$f" ]] || { warn "$label/$name.md はシンボリックリンクではない。残す"; continue; }
@@ -198,8 +178,7 @@ prune_agents() {
     fi
    done
 
-  # 記録に無い名前でも、このリポジトリの agents/ を指す宙に浮いたリンクは掃く。2 回の install の間の
-  # 改名は旧名のリンクを残し、上のループはそれをマニフェストでも `points_at` でも拾えない。
+  # 記録に無くても、このリポジトリの agents/ を指す切れたリンクは消す。install の間の改名で残る。
    for f in "$dir"/*.md; do
     [[ -L "$f" && ! -e "$f" ]] || continue
     [[ "$(link_target "$f")" == "$REPO/agents/"* ]] || continue
@@ -208,7 +187,6 @@ prune_agents() {
    done
   done
 
-  # Codex の生成物はマーカーで判断する。改名で残った旧名も同じ規則で拾える。
   for f in "$CODEX_AGENTS"/*.toml; do
     is_codex_generated "$f" || continue
     name="$(basename "$f" .toml)"
@@ -231,8 +209,7 @@ copy_hook() {
   did "コピー ~/.claude/hooks/$f"
 }
 
-# リポジトリから消えたスキルはリンクを 3 本残し、write_manifest がその存在を忘れるので uninstall でも
-# 回収できなくなる。マニフェストを書き直す前に刈る。
+# write_manifest が記録を書き直すと、消えたスキルのリンクを辿れなくなるので、その前に刈る。
 prune_skills() {
   local shipped; shipped="$(skill_names)"
   local recorded n q
@@ -240,18 +217,15 @@ prune_skills() {
   for n in $recorded; do
     grep -qxF "$n" <<<"$shipped" && continue
     for q in "$CLAUDE_SKILLS/$n" "$AGENTS_SKILLS/$n"; do
-      # 消すのはシンボリックリンクだけ。実ディレクトリは他人のもの。
+      # 実ディレクトリは他人のもの。
       if [[ -L "$q" ]]; then run rm -f "$q"; did "刈り取り ${q/#$HOME/$TILDE}"
       elif [[ -e "$q" ]]; then warn "${q/#$HOME/$TILDE} はシンボリックリンクではない。残す"; fi
     done
   done
 
-  # マニフェストだけでは足りない。スキル一覧は install ごとに書き直されるので、自動刈り取り以前に
-  # できた孤児はどこにも記録が無い。そこで記録に頼らず形でも掃く: こちらの書き方で先を指す、宙に
-  # 浮いたリンク。どちらのパターンも他人のリンクには当たらない。
+  # 記録に無い孤児も、こちらの書き方で先を指す切れたリンクなら消す。
   local l t
-  # nullglob は使わない。一致が無い時のリテラルは下の `-L` で落ちる。漏れた nullglob は backups_of の前身を
-  # 「cwd を列挙して消す」に変えていた。
+  # nullglob は使わない。一致が無い時の文字列は下の `-L` で落ちる。設定が漏れると、他の glob の意味が変わる。
   for l in "$AGENTS_SKILLS"/*; do
     [[ -L "$l" && ! -e "$l" ]] || continue
     t="$(link_target "$l")"
@@ -269,7 +243,7 @@ prune_skills() {
 prune_hooks() {
   local shipped; shipped="$(hook_names)"
   local installed f
-  # 以前の実行が記録したものだけを刈る。入れていないファイルには触らない。
+  # 記録したものだけを刈る。入れていないファイルには触らない。
   installed="$(manifest_list hooks 2>/dev/null || true)"
   for f in $installed; do
     if ! grep -qxF "$f" <<<"$shipped"; then
@@ -279,14 +253,10 @@ prune_hooks() {
   done
 }
 
-# 対象ごとに残す変更前の写しの数。悪い install を 1 回戻すには 3 で足り、見分けがつく量に収まる。
-# install を毎回回すループがあるので、上限が無いと際限なく増える。
+# 対象ごとに残すバックアップの数。
 BACKUP_KEEP=3
 
-# マージを実行し、対象が実際に変わったときだけバックアップを残す。
-#
-# 変更前の写しはまず一時ファイルに取り、本当に変わったときだけバックアップに昇格させる。無条件に
-# 取って後で消す順序だと、一瞬でも起きていないことを示す状態ができる。
+# 変更前の写しは一時ファイルに取り、対象が実際に変わった時だけバックアップにする。
 merge_with_backup() { # <target> <label> <merge command...>
   local target="$1" label="$2"; shift 2
   local pre="" rc=0
@@ -302,24 +272,22 @@ merge_with_backup() { # <target> <label> <merge command...>
       rm -f "$pre"
       note "$label は変更なし。バックアップは取らない"
     else
-      # タイムスタンプに加えて $$。刻みが秒なので、同じ秒の 2 回の install が同名になり後が前を上書きした。
+      # 同じ秒の install が前のバックアップを上書きしないよう $$ を付ける。
       local backup="$target.dotagents-backup-$(date +%Y%m%d%H%M%S)-$$"
       mv "$pre" "$backup"
       note "バックアップ: ${backup/#$HOME/$TILDE}"
     fi
   fi
 
-  # バックアップを取った時だけでなく毎回刈る。作る経路でだけ上限をかけると、変わらなくなったファイルの
-  # 既存の山には二度と手が届かない。
+  # 変更が無い時も、既存のバックアップを上限まで減らす。
   prune_backups "$target"
   return "$rc"
 }
 
-# glob の設定に左右されずにバックアップを列挙する。`ls -1 <glob>` は nullglob の下で一致が無いと
-# 引数なしの `ls` になり、カレントディレクトリを並べる。刈り取りはそれを消しにいっていた。
+# `ls -1 <glob>` は、nullglob の下で一致が無いとカレントディレクトリを並べ、刈り取りがそれを消す。
 backups_of() { local f; for f in "$1".dotagents-backup-*; do [[ -e "$f" ]] && printf '%s\n' "$f"; done; return 0; }
 
-# 新しい方から BACKUP_KEEP 個を残す。刻みが %Y%m%d%H%M%S なので名前の辞書順で並ぶ。
+# 名前の時刻は辞書順に並ぶので、逆順にすれば新しい方から残せる。
 prune_backups() { # <target>
   local target="$1" f n=0
   while IFS= read -r f; do
@@ -332,15 +300,9 @@ prune_backups() { # <target>
   done < <(backups_of "$target" | sort -r)
 }
 
-# テンプレートが宣言するキーだけをマージする。こちらが書いていない既存の値（とくに平文の API キーを
-# 持つ env.OTEL_EXPORTER_OTLP_HEADERS）は読みも書き直しもしない。
-#
-# --no-opinions のときは、テンプレート自身の $opinionKeys にあるキーを先に落とし、機構（`hooks`）だけを
-# 残す。hooks はそれが無いと何も動かないので常にマージする。
-#
-# 2 回目のマージではなく一時ファイルに絞り込んでから渡す。merge-settings.mjs は manifest.settingsHooks を
-# 渡されたスニペットの宣言で置き換えるので、`hooks` の無いスニペットで 2 回目を回すと hook の記録が消え、
-# uninstall の手がかりが無くなる。
+# テンプレートが宣言するキーだけをマージする。他の値には認証情報が入りうるので、読みも書き直しもしない。
+# --no-opinions の絞り込みは、2 回のマージに分けないこと。merge-settings.mjs は hook の記録を毎回置き換えるので、
+# uninstall の手がかりが消える。
 effective_settings_snippet() { # <template> -> path to merge (may be a temp file)
   local tmpl="$1"
   if (( WITH_OPINIONS )); then printf '%s\n' "$tmpl"; return; fi
@@ -348,8 +310,6 @@ effective_settings_snippet() { # <template> -> path to merge (may be a temp file
   local out
   out="$(mktemp "${TMPDIR:-/tmp}/dotagents-settings.XXXXXX" 2>/dev/null)" || out=""
   if [[ -z "$out" ]]; then
-    # 一時ファイルが無いと絞り込めない。絞らないテンプレートをマージすると頼まれていない意見キーまで
-    # 当たるので、マージ全体を断って理由を言う。
     die "settings テンプレートを絞り込む一時ファイルを作れない。マージを中止する（絞らずにマージすると、
 省くよう指定された意見キーまで当たるため）。TMPDIR を設定するか、--no-opinions を外すこと。"
   fi
@@ -387,8 +347,7 @@ merge_settings() {
   ok "settings を ~/.claude/settings.json へマージした$( (( WITH_OPINIONS )) || echo '（機構のみ）')"
 }
 
-# Cursor と Codex の hooks.json に、こちらの hook 項目を足す。Cursor は形が違うので専用のスニペット、
-# Codex は Claude Code の `hooks` と同じ形なので Claude Code のスニペットの `hooks` だけを使う。
+# Codex の hook は Claude Code と同じ形なので、同じスニペットの `hooks` を使う。Cursor は形が違う。
 merge_hook_file() { # <cursor|codex> <スニペット> <対象>
   local kind="$1" tmpl="$2" target="$3"
   local label="${target/#$HOME/$TILDE}"
@@ -401,7 +360,7 @@ merge_hook_file() { # <cursor|codex> <スニペット> <対象>
   merge_with_backup "$target" "$label" \
     node "$REPO/scripts/lib/merge-settings.mjs" "--$kind" "$tmpl" "$target" "$MANIFEST"
   ok "hook を $label へマージした"
-  # 管理下でない hook は、ユーザーが定義を信頼するまで黙ってスキップされる。信頼はセキュリティ設定なので触らない。
+  # Codex は信頼されていない hook を黙って飛ばす。信頼はセキュリティ設定なので、こちらでは変えない。
   [[ "$kind" == codex ]] && warn "Codex は /hooks で信頼するまでこの hook を実行しない（定義が変わるたびに再度）"
   return 0
 }
@@ -423,11 +382,7 @@ write_manifest() {
   ' "$MANIFEST" "$REPO" "$skills" "$hooks" "$agents"
 }
 
-# 断る可能性のあるものを、何かを書く前に全部確かめる。
-#
-# `link_skill` と `link_agent` は、行き先がこちらのものではない実体だと 1 を返す。`set -e` の下では
-# 途中で終了し、スキルの一部だけリンクされ、hook もマニフェストも無い状態が残る。先に断れば、
-# 結果は全部か無しかになる。
+# 断る可能性のあるものを、何かを書く前に確かめる。途中で止まると、一部だけ入って記録の無い状態が残る。
 preflight() {
   local n blocked=0
   while read -r n; do
@@ -457,15 +412,13 @@ preflight() {
 }
 
 cmd_install() {
-  # linked worktree から入れると全リンクがその worktree を指し、worktree を消すとツール一式が黙って
-  # 消える。逃げ道はインストーラのテスト専用（test-setup.sh とループは linked worktree の中で動く）。
+  # linked worktree から入れると、worktree を消した時にリンクがすべて切れる。環境変数はテスト用。
   if [[ -f "$REPO/.git" && -z "${DOTAGENTS_ALLOW_WORKTREE_INSTALL:-}" ]]; then
     die "$REPO は linked git worktree に見える。メインのチェックアウトから入れること --
     worktree を消すと、入れたスキルが全部道連れになる。"
   fi
 
-  # settings のマージとマニフェストはすべて node を通る。途中で落ちるとガードレールもマニフェストも
-  # 無い状態が残るので、何かを変える前に確かめる。
+  # 途中で落ちて半端な状態を残さないよう、何かを変える前に node を確かめる。
   command -v node >/dev/null || die "node（24 以上）が必要。何も変更していない。"
   local node_version node_major
   node_version="$(node --version 2>/dev/null)" || die "node（24 以上）のバージョンを確認できない。何も変更していない。"
@@ -485,8 +438,6 @@ cmd_install() {
   while read -r n; do [[ -n "$n" ]] && link_agent "$n"; done < <(agent_names)
   while read -r n; do [[ -n "$n" ]] && gen_codex_agent "$n"; done < <(agent_names)
 
-  # 常に刈る。install は「導入状態をリポジトリに合わせる」ことで、配らなくなったものの削除も含む。
-  # 刈り取りは以前の実行がマニフェストに記録したものにしか触らない。
   prune_skills
   prune_hooks
   prune_agents
@@ -500,7 +451,7 @@ cmd_install() {
   note "確認: scripts/setup.sh status"
 }
 
-# ---------------------------------------------------------------- status / doctor
+# --- status / doctor
 
 cmd_status() {
   local n missing=0 total=0
@@ -519,11 +470,7 @@ cmd_status() {
     fi
   done < <(skill_names)
 
-  # スキルはリンクなので、導入済みの指示はこの作業ツリーそのもの。編集は次に読まれた時点で効き、
-  # 記録は残らない（エージェントが同じセッションで自分の従う指示を書き換えた場合も）。
-  #
-  # ハッシュは持たない。git が既に正確に記録しており、導入時の基準は未レビューの変更まで基準にして
-  # しまう。基準は git、比較は `git status`。
+  # スキルはリンクなので、未コミットの編集も既に効いている。導入時のハッシュは持たず、git を基準にする。
   echo
   echo "スキル本文と最新コミットの比較"
   if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
@@ -531,7 +478,7 @@ cmd_status() {
     if [[ -z "$drift" ]]; then
       ok "HEAD と一致 ${c_dim}($(git -C "$REPO" rev-parse --short HEAD 2>/dev/null))${c_off}"
     else
-      # 失敗ではない。スキルの編集はこのリポジトリの普通の作業で、要は「見える」こと。
+      # スキルの編集中は普通の状態なので、失敗にしない。
       warn "未コミット。したがって既に効いている:"
       while IFS= read -r line; do [[ -n "$line" ]] && note "  $line"; done <<<"$drift"
     fi
@@ -595,14 +542,10 @@ cmd_status() {
 cmd_doctor() {
   local problems=0
 
-  # README.md の手順は、このリポジトリが意図して同梱しない upstream スキルに作業を渡す。何もそれを
-  # 入れず、無いことも言わないので、最初の手順（`/research`）が黙って存在しなかった。報告だけして
-  # 直さない。入れるのは `npx skills add` で、利用者の判断（README.md に手順あり）。
-  #
-  # 一覧はここ 1 か所で宣言する。scripts/verify-skills.sh が各名前が README.md にあることを確かめる。
+  # 報告だけして入れない。入れるかは利用者が決める。各名前が README.md にあることは verify-skills.sh が確かめる。
   # dotagents:upstream-flow-skills research grilling writing-plans executing-plans test-driven-development systematic-debugging receiving-code-review using-git-worktrees subagent-driven-development requesting-code-review finishing-a-development-branch verification-before-completion find-bugs
   echo "手順書の流れが使う upstream スキル"
-  # 写しを持たずマーカーそのものを読む。写しは verify-skills.sh の検査を受けずにずれる。
+  # 写しを持つとずれるので、上のマーカーを読む。
   local UPSTREAM_FLOW_SKILLS; UPSTREAM_FLOW_SKILLS="$(sed -n 's/^ *# dotagents:upstream-flow-skills //p' "${BASH_SOURCE[0]}")"
   local u umissing=0
   for u in $UPSTREAM_FLOW_SKILLS; do
@@ -615,9 +558,7 @@ cmd_doctor() {
   fi
 
   echo
-  # 上が全部緑でも、ゲートが何も検査できない機械はある。ゲートはリポジトリごとに有効化され、git remote に
-  # 合うプロファイルから実行内容を決める。プロファイルが無ければ設計どおり pass する。数え方はゲートと
-  # 同じ: `_` で始まるファイルはテンプレートで、一致しない。
+  # プロファイルが無いと、ゲートは何も検査せずに通す。`_` で始まるファイルはテンプレートで、ゲートも除く。
   echo "プロファイル"
   local pn=0 pf
   for pf in "$REPO"/profiles/*.json; do
@@ -652,7 +593,7 @@ cmd_doctor() {
 
   echo
   echo "こちらの名前空間にある他人の項目"
-  # こちらが作っていない実ディレクトリ。たとえば npx skills の --copy で入れたスキル。
+  # 例: npx skills の --copy で入れたスキル。
   found=0
   local ours; ours="$(skill_names)"
   for d in "$CLAUDE_SKILLS"/*; do
@@ -665,13 +606,12 @@ cmd_doctor() {
 
   echo
   echo "hook のブロック契約"
-  # ガードレールには実際にブロックする経路が要る: Stop/PostToolUse なら exit 2、PreToolUse なら
-  # permissionDecision の deny/ask。それ以外の終了コードは非ブロック扱いで、全部を素通しする。
+  # 止められるのは、Stop/PostToolUse の exit 2 と、PreToolUse の permissionDecision だけ。
   found=0
   local f
   for f in "$REPO"/hooks/*.sh; do
     [[ -f "$f" ]] || continue
-    # 推敲の指示は情報を渡すだけ、自動 arm はゲートを掛けるだけで、どちらも作業を止める役割を持たない。
+    # この 2 つは、作業を止める役割を持たない。
     case "$(basename "$f")" in dotagents-japanese-writing.sh|dotagents-auto-arm.sh) continue ;; esac
     grep -qE 'exit 2|permissionDecision|followup_message' "$f" \
       || { warn "$(basename "$f") にブロック経路が無い（'exit 2' も permissionDecision も無い）。何も止められない"; found=1; }
@@ -683,7 +623,7 @@ cmd_doctor() {
   ok "問題なし"
 }
 
-# ---------------------------------------------------------------- アンインストール
+# --- アンインストール
 
 cmd_uninstall() {
   [[ -f "$MANIFEST" ]] || die "${MANIFEST/#$HOME/$TILDE} にマニフェストが無い。導入の記録が無い"
@@ -697,7 +637,7 @@ cmd_uninstall() {
   for n in $skills; do
     local p
     for p in "$CLAUDE_SKILLS/$n" "$AGENTS_SKILLS/$n"; do
-      # 消すのはシンボリックリンクだけ。実ディレクトリは他人のものなので残す。
+      # 実ディレクトリは他人のもの。
       if [[ -L "$p" ]]; then run rm -f "$p"; did "削除 ${p/#$HOME/$TILDE}"
       elif [[ -e "$p" ]]; then warn "${p/#$HOME/$TILDE} はシンボリックリンクではない。残す"; fi
     done
@@ -719,7 +659,7 @@ cmd_uninstall() {
     fi
   done
 
-  # バックアップも一緒に消す。編集していたファイルの変更前の写しで、アンインストール後はごみになる。
+  # 変更前の写しも、こちらが作ったものなので消す。
   local t
   for t in "$HOME/.claude/settings.json" "$HOME/.cursor/hooks.json" "$HOME/.codex/hooks.json"; do
     local b
@@ -756,10 +696,10 @@ cmd_uninstall() {
   ok "アンインストール完了$( (( DRY_RUN )) && echo '（dry run。何も変更していない）')"
 }
 
-# ---------------------------------------------------------------- メイン
+# --- メイン
 
 usage() {
-  # 冒頭のブロックを最初の '#' だけの行まで出す。行番号の決め打ちは、フラグを書き足すたびにずれる。
+  # 冒頭を最初の '#' だけの行まで出す。usage の途中に '#' だけの行を置くと、そこで切れる。
   sed -n '2,/^#$/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'
   exit "${1:-0}"
 }

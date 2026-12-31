@@ -1,60 +1,40 @@
 #!/usr/bin/env bash
-# Stop hook。リポジトリ自身の検証が失敗している間、ターンを終わらせない。
+# Stop hook。リポジトリ自身のチェックが失敗している間、ターンを終わらせない。
 #
-# エージェントは作業が「終わったように見えた」時点で止まる。実行できるチェックが無ければそれが唯一の
-# 合図になり、人間が検証ループの役を負う。
+# ~/.claude/.dotagents-gate/<slug>/ACTIVE が無ければ何もしない。作るのは /da-verify（手動）と編集後の hook
+# （自動。隣に AUTO を置く）。常時有効にすると、質問だけのセッションでも毎回テストが走る。
 #
-# 番兵で有効になる。/da-verify（手動）か編集後の hook（自動。隣に AUTO を置く）が次を作らない限り何もしない。
-#   ~/.claude/.dotagents-gate/<slug>/ACTIVE
-# 常時有効な Stop hook は、質問に答えるだけのセッションでも毎回テストを回して使い物にならず、
-# 結局外される。それは無いより悪い。
-#
-# 3 つのエージェントで動くが、強制力は違う。
-#
-#   Claude Code  Stop hook。  exit 2 でターンを止め、stderr がエージェントに渡る。他の終了コードでは
-#                             止まらない（exit 1 は非ブロックのエラーでターンが終わる）。docs/harness-facts.md 参照。
-#   Codex        Stop hook。  Claude Code と同じ契約で、payload も同じ形（turn_id などが足される）なので
-#                             Claude Code として扱う。exit 0 の時に stdout へ平文を出してはならない。
-#   Cursor       stop hook。  止められない。{"followup_message": "..."} を出すとメッセージが自動送信され、
-#                             エージェントが作業を続ける。Cursor の loop_limit（既定 5）で頭打ちになる。
-#
-# Cursor 側は実際に弱い。チェックが赤のままでもユーザーは止められる。同等だとはどこにも書かない。
+#   Claude Code・Codex  exit 2 だけがターンを止め、stderr がエージェントに渡る。exit 1 では止まらない。
+#                       Codex では exit 0 の時に stdout へ平文を出してはならない。
+#   Cursor              止められない。{"followup_message": "..."} が自動送信され、作業が続く。
+#                       loop_limit（既定 5）で頭打ちになる。
 
 set -uo pipefail
 
-# 以下の判断はすべて node を通す。node が無い時（GUI から起動したエージェントの PATH にバージョン
-# マネージャーの shim が無い、が多い）は、ターンを通さずそう言わなければならない。
-# 本当の原因についてのメッセージになるよう、何より先に確かめる。
+# 判断はすべて node を通す。GUI から起動したエージェントの PATH には無いことがあるので、最初に確かめる。
 GATE_NODE_MISSING=0
 command -v node >/dev/null 2>&1 || GATE_NODE_MISSING=1
 
-# `gate.sh verify` が設定し、エージェントのハーネスは設定しない。dry モードではターン終了時と同じく
-# プロファイルを解決してチェックを実行し、その後は何も変えない。試行回数も verdict も heartbeat も
-# 触らず、掛ける必要も無い。確認で予算を減らすと、予算が確認の頻度に左右されてしまうため。
+# `gate.sh verify` だけが設定する。チェックは実行するが、試行回数も verdict も heartbeat も変えない。
 GATE_DRY="${DOTAGENTS_GATE_DRY:-0}"
 [[ "$GATE_DRY" == "1" ]] || GATE_DRY=0
 
 GATE_DIR="${DOTAGENTS_GATE_DIR:-$HOME/.claude/.dotagents-gate}"
 TRACE="$GATE_DIR/trace.log"
 
-# 実体は下の共有ブロックにある。gate.sh も arm / disarm / record を同じログに書く。
 trace() { gate_trace "$@"; }
 
 # >>> dotagents:gate-shared -- byte-identical in scripts/gate.sh and hooks/dotagents-verify-gate.sh.
-# lib から source せず複製している。不変条件 4（hook は消えうるパスに依存しない）のため。
-# 2 つのコピーの一致は scripts/verify-skills.sh が検査する。
+# 不変条件 4（hook は消えうるパスに依存しない）のため、lib から source せず複製する。一致は verify-skills.sh が検査する。
 #
-# --- 識別 -------------------------------------------------------------------
-# 問いが違うので 2 段に分ける。
-#   ゲートが掛かっているかはリポジトリの性質なので、共有の git ディレクトリで引く。
-#   これでリンクされた worktree がメインのチェックアウトのゲートを継ぐ。
-#   試行回数と委任の記録は作業ツリーの性質なので worktree ごとに持つ。継いでもカウンタは共有しない。
+# ゲートの有無は共有の git ディレクトリで引き、linked worktree にも継がせる。試行回数と委任の記録は
+# worktree ごとに持つ。
 gate_abs() { # <dir> <rev-parse-flag> -> 絶対パス。決められなければ空
   local d="$1" f="$2" p
   p="$(git -C "$d" rev-parse --path-format=absolute "$f" 2>/dev/null || true)"
   case "$p" in /*) printf '%s' "$p"; return 0 ;; esac
-  # git < 2.31 には --path-format が無く、素の --git-common-dir は問い合わせ元からの相対で返る。
-  # 手で解決し、どれかが空なら推測しない。`cd ""` は成功して黙って $HOME を返す。
+  # git < 2.31 には --path-format が無く、素の --git-common-dir は相対で返る。`cd ""` は失敗せず
+  # 別の場所を返すので、空なら推測しない。
   p="$(git -C "$d" rev-parse "$f" 2>/dev/null || true)"
   [[ -n "$p" ]] || return 0
   case "$p" in /*) printf '%s' "$p"; return 0 ;; esac
@@ -63,7 +43,7 @@ gate_abs() { # <dir> <rev-parse-flag> -> 絶対パス。決められなければ
 
 gate_common_dir() { gate_abs "$1" --git-common-dir; }
 
-# 主作業ツリーと Git の worktrees/<name> は別の名前空間に置く。
+# worktree の名前と衝突しないよう、主作業ツリーは別の名前空間に置く。
 gate_worktree_key() { # <dir> -> 状態の相対パス
   local g c
   g="$(gate_abs "$1" --git-dir)"
@@ -80,7 +60,7 @@ state_dir_for() { # <armed-dir> <dir>
   key="$(gate_worktree_key "$2")"
   if [[ "$key" == linked/* && ! -d "$1/$key" ]]; then
     old="$1/wt/${key#linked/}"
-    # 既存の linked worktree は同じ状態を使い続ける。旧 main と同じ実体なら帰属は決められない。
+    # 旧配置の状態があれば使い続ける。旧 main と同じ実体なら、どの作業ツリーのものか決められない。
     if [[ -d "$old" && ! "$old" -ef "$1/wt/main" ]]; then
       printf '%s' "$old"
       return
@@ -89,19 +69,13 @@ state_dir_for() { # <armed-dir> <dir>
   printf '%s/%s' "$1" "$key"
 }
 
-# --- トレース ---------------------------------------------------------------
-# 1 イベント 1 行。「何も起きなかった」と「動かなかった」を見分けるため。$HOME の下で際限なく
-# 育たないよう上限を設ける。
-#
-# hook だけでなく `gate.sh` もここへ書く。誰も覚えていないゲートを説明するのがこのファイルの役目で、
-# arm / disarm / record が残らなければその役目を果たせない。
+# trace.log は「何も起きなかった」と「動かなかった」を見分けるための記録。gate.sh の操作も残す。
 gate_trace() { # <who> <where> <what>
   [[ -d "$GATE_DIR" ]] || return 0
   local trace="$GATE_DIR/trace.log" tmp
   printf '%s\t%s\t%s\t%s\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${1:-?}" "${2:-?}" "${3:-}" >> "$trace" 2>/dev/null || true
-  # 一時ファイルに切り詰めて rename する。`tail > f.trim && mv f.trim f` は 2 手の間に隙があり、
-  # 同時に終わった 2 ターンが行を失いうる。
+  # 同時に終わった 2 ターンが行を失わないよう、PID 付きの一時ファイルから rename する。
   if [[ "$(wc -l < "$trace" 2>/dev/null || echo 0)" -gt 200 ]]; then
     tmp="$trace.trim.$$"
     tail -100 "$trace" > "$tmp" 2>/dev/null && mv -f "$tmp" "$trace" 2>/dev/null || rm -f "$tmp" 2>/dev/null
@@ -109,26 +83,22 @@ gate_trace() { # <who> <where> <what>
   return 0
 }
 
-# --- 時計 -------------------------------------------------------------------
-# エポックは mtime ではなくファイルの中身に持つ。`touch -t` の計算は BSD と GNU で違い、テストは
-# 時刻を決定的に動かす必要がある。`date +%s` は両方で同じ。
-# DOTAGENTS_GATE_NOW はそのテスト用。他では設定しない。
+# 時刻は mtime ではなくファイルの中身に持つ。`touch -t` の計算が BSD と GNU で違うため。
+# DOTAGENTS_GATE_NOW はテスト専用。
 gate_now() {
   local n="${DOTAGENTS_GATE_NOW:-}"
   case "$n" in ''|*[!0-9]*) date +%s ;; *) printf '%s' "$n" ;; esac
 }
 
-# 12 時間は計測ではなく選んだ値。長い無人実行より長く、一晩よりは短く。
+# 長い無人実行より長く、一晩より短い値として選んだ。
 gate_ttl_seconds() {
   local h="${DOTAGENTS_GATE_TTL_HOURS:-12}"
   case "$h" in ''|*[!0-9]*) h=12 ;; esac
   printf '%s' $(( h * 3600 ))
 }
 
-# このゲートで最後にターンが終わってからの秒数。経過時間ではなくアイドル時間。掛けた時点から
-# 数えると、6 時間の無人実行が途中で期限切れになり、ゲートが黙って開く。
-# heartbeat が無ければ空を返す。呼び出し側はこれを「無限にアイドル」と読んではいけない。
-# 古い gate.sh で 1 分前に掛けたゲートを追い出してしまう。
+# 最後にターンが終わってからの秒数。掛けた時点から数えると、長い無人実行の途中でゲートが黙って開く。
+# heartbeat が無ければ空を返す。無限のアイドルと扱うと、掛けたばかりのゲートを追い出す。
 gate_idle_seconds() { # <armed-dir>
   local hb now
   hb="$(cat "$1/HEARTBEAT" 2>/dev/null || true)"
@@ -143,26 +113,21 @@ gate_touch_heartbeat() { # <armed-dir>
   return 0
 }
 
-# --- verdict ----------------------------------------------------------------
-# verdict は「無い状態」ではなく「在るファイル」で表す。ACTIVE を消すだけだと、次のセッションの
-# `status` は「not armed」と答え、一度も掛けなかったセッションと区別できない。
-#
-# 1 行 1 フィールド。hook が作業ファイルに使うのと同じ `sed -n Np` で読む。
-#   1 時刻   2 理由   3 チェック ID   4 試行回数   5 終了コード   6 エージェント   7 コマンド   8 以降 出力
+# 終わったことをファイルで残す。ACTIVE を消すだけだと、一度も掛けなかった場合と区別できない。
+# 1 行 1 フィールド: 1 時刻 2 理由 3 チェック ID 4 試行回数 5 終了コード 6 エージェント 7 コマンド 8 以降 出力
 gate_write_verdict() { # <dir> <reason> <check> <attempts> <exit> <agent> <command> [output]
   local d="$1" tmp="$1/VERDICT.tmp.$$"
   {
     date -u +%Y-%m-%dT%H:%M:%SZ
     printf '%s\n%s\n%s\n%s\n%s\n' "${2:--}" "${3:--}" "${4:-0}" "${5:--}" "${6:--}"
-    # 1 行に潰す。各フィールドは行番号で引くので、改行を含むコマンドが出力の末尾を記録の途中へ押し込む。
+    # 各フィールドは行番号で引くので、改行を含むコマンドは 1 行に潰す。
     printf '%s' "${7:--}" | tr '\n' ' '
     printf '\n%s\n' "${8:-}"
   } > "$tmp" 2>/dev/null && mv -f "$tmp" "$d/VERDICT" 2>/dev/null || rm -f "$tmp" 2>/dev/null
   return 0
 }
 
-# trace.log の隣に置くが、切り詰めない。trace は 200 行で自動的に切り詰めるので、そこにしか無い
-# verdict は通常運用で消える。
+# trace.log は 200 行で切り詰めるので、残すべき verdict は切り詰めない別ファイルに書く。
 gate_log_verdict() { # <root> <reason> <detail>
   printf '%s\t%s\t%s\t%s\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${1:--}" "${2:--}" "${3:-}" \
@@ -170,8 +135,7 @@ gate_log_verdict() { # <root> <reason> <detail>
   return 0
 }
 
-# アイドルの番兵を回収する。ACTIVE は消してゲートを無効にする。ROOT と VERDICT は残し、`status` が
-# 誰のゲートで、なぜ終わったかを答えられるようにする。回収したルートを出力する。
+# ゲートを無効にし、回収したルートを出力する。`status` が持ち主と理由を答えられるよう ROOT と VERDICT は残す。
 gate_expire() { # <armed-dir> <idle-seconds>
   local d="$1" idle="${2:-0}" root ttl
   root="$(cat "$d/ROOT" 2>/dev/null || true)"
@@ -187,8 +151,7 @@ gate_expire() { # <armed-dir> <idle-seconds>
 }
 # <<< dotagents:gate-shared
 
-# インストール先は ~/.claude/hooks でリポジトリから離れているので、マニフェストにリポジトリの場所を
-# 記録してある。DOTAGENTS_PROFILES はどちらより優先し、テストを外部から切り離すのに使う。
+# hook は ~/.claude/hooks にコピーされるので、リポジトリの場所はマニフェストから引く。DOTAGENTS_PROFILES はテスト用。
 PROFILES="${DOTAGENTS_PROFILES:-}"
 if [[ -z "$PROFILES" ]]; then
   PROFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../profiles"
@@ -199,22 +162,17 @@ if [[ -z "$PROFILES" ]]; then
   fi
 fi
 
-# ---------------------------------------------------------------- ゲート無し。何もしない
-
 shopt -s nullglob
 active=("$GATE_DIR"/*/ACTIVE)
 if (( ${#active[@]} == 0 )) && (( GATE_DRY )); then
-  # 何も掛かっていないが、dry 実行が問うのはゲートが止めるかではなくチェックが通るか。
-  # 番兵のリストを空にして続ける。
+  # dry 実行は、番兵が無くてもチェックを動かす。
   :
 elif (( ${#active[@]} == 0 )); then
   trace "?" "$PWD" "呼ばれたが何も掛かっていない。通した"
   exit 0
 fi
 
-# 何かが掛かっている。ここから先ゲートは答えを出す責任があり、答えを出す手順はすべて node を通る
-# （ペイロードがどのリポジトリを指すかの判定も含む）。node が無いと掛かっている番兵がこのリポジトリの
-# ものか判定できず、「掛かっているが他所のもの、続行」とは結論できないので、ここで確かめる。
+# node が無いと、番兵がこのリポジトリのものか判定できない。「他所のもの」とみなして通さず、ここで止める。
 if [[ "$GATE_NODE_MISSING" == "1" ]]; then
   {
     echo "[dotagents] 検証ゲートには node が要るが、PATH に見つからない。何も検査できない。"
@@ -226,30 +184,17 @@ if [[ "$GATE_NODE_MISSING" == "1" ]]; then
   exit 2
 fi
 
-# ペイロードは素の stdin ではなく、明示したディスクリプタから読む。
-#
-# fd 0 が（空ではなく）閉じている時、bash はコマンド置換のパイプに最小の空き番号、つまり fd 0 を
-# 割り当てる。すると `payload="$(cat)"` の `cat` は自分の出力パイプを読んで永遠に止まり、ハーネスが
-# タイムアウトで殺す。殺された hook は 0 でも 2 でもなく非ブロックで終わり、ゲートが開く。
-#
-# 先に fd 0 を fd 3 へ複製すると、stdin が無ければ複製がはっきり失敗し、以後 fd 0 を誤って渡される
-# こともない。確かめはサブシェルで行う。コマンド無しの `exec` にリダイレクトを付けるとシェル全体に
-# 恒久的に効き、`exec 3<&0 2>/dev/null` だと以後の stderr がすべて捨てられ block のメッセージが
-# モデルに届かなくなる。
+# fd 0 が閉じていると、bash はコマンド置換のパイプに fd 0 を割り当て、`cat` が自分の出力を読んで止まる。
+# タイムアウトで殺された hook はターンを止めないので、先に fd 3 へ複製する。サブシェルで試すのは、
+# コマンド無しの `exec` のリダイレクトがシェル全体に残り、以後の stderr まで捨てるため。
 if ( exec 3<&0 ) 2>/dev/null; then
   exec 3<&0
 else
   trace "?" "$PWD" "読める stdin が無い。ペイロードを空として扱う"
   exec 3</dev/null
 fi
-# 何かが掛かっているので、ここから先の想定外の失敗を「止まってよい」と読ませてはならない。
-#
-# 止められるのは exit 2 だけで、exit 1 は非ブロックのエラーとして Claude Code が先へ進む。この
-# スクリプトは `set -u` で動くので未定義変数ひとつで落ちる（空白を含む cwd で算術比較が 127 で
-# 落ちたことがある）。trap で構造的に防ぎ、一件ずつ直すのをやめる。
-#
-# ペイロードの解析より前に入れる。誤動作している間は「掛かっているが、このリポジトリのものでは
-# ないかもしれない」とは結論できない。上の node 欠如のブロックと同じ理屈。
+# 止められるのは exit 2 だけなので、`set -u` などによる想定外の終了は trap で exit 2 に変える。
+# 壊れたまま「このリポジトリのものではない」と結論しないよう、ペイロードの解析より前に入れる。
 agent="claude"
 cwd="$PWD"
 slug_dir=""
@@ -257,10 +202,9 @@ _gate_work=""
 gate_on_exit() {
   local code=$?
   [[ -n "$_gate_work" ]] && rm -f "$_gate_work" "$_gate_work.fail" "$_gate_work.out" "$_gate_work.timeout"
-  # verify は非0をそのまま失敗として受け取る。Stop 用の変換を掛けると、意図した検証失敗
-  # （exit 1）まで「ゲート自身が壊れた」と誤報する。ターン終了時の fail-closed は維持する。
+  # verify では、検証失敗の exit 1 をそのまま返す。
   (( GATE_DRY )) && return "$code"
-  # Cursor は止められないので、変換しても得るものが無く、読まれないストリームを汚すだけ。
+  # Cursor は止められないので変換しない。
   if [[ "$code" != "0" && "$code" != "2" && "$agent" != "cursor" ]]; then
     trace "$agent" "$cwd" "CRASHED（status ${code}）。block に変換した"
     {
@@ -278,10 +222,8 @@ trap gate_on_exit EXIT
 payload="$(cat <&3)"
 exec 3<&-
 
-# 2 つのエージェントはペイロードで見分ける。Cursor の stop hook は {status, loop_count} を送り cwd が
-# 無い。Claude Code は cwd と hook_event_name を送る。
-# 空白区切りではなく 1 行 1 フィールド。空白を含む cwd が loop_count に入り込み、`set -u` 下の
-# `[[ "project 0" -ge 3 ]]` が 127 で落ちて（非ブロック）、~/my project のようなパスでゲートが開くため。
+# Cursor は loop_count か status を送り、cwd を送らない。
+# 空白を含む cwd が後ろの列をずらすと算術が落ちてゲートが開くので、1 行 1 フィールドで出す。
 _fields="$(printf '%s' "$payload" | node -e '
   let s = ""; process.stdin.on("data", d => (s += d)).on("end", () => {
     let p = {}; try { p = JSON.parse(s) } catch {}
@@ -314,21 +256,19 @@ session="$(sed -n 7p <<<"$_fields")"
 [[ "$is_subagent" == "1" ]] || is_subagent=0
 [[ -n "$agent_type" ]] || agent_type="-"
 
-# 既定値。loop_count は数値を保証し、下の算術が落ちないようにする。
+# 下の算術が落ちないよう、loop_count は数値に限る。
 [[ -n "$agent" ]] || agent="claude"
 [[ "$loop_count" =~ ^[0-9]+$ ]] || loop_count=0
 [[ "$stop_active" == "1" ]] || stop_active=0
 
-# Cursor の stop ペイロードには cwd が無く、この hook のプロセスの cwd は ~/.cursor でワークスペース
-# ではない。$PWD に頼ると別のリポジトリと比べ、毎ターン黙って通していた。
+# Cursor では cwd が渡されず、この hook の cwd もワークスペースではない。$PWD を確かな値として扱わない。
 cwd_known=1
 if [[ "$cwd" == "-" || -z "$cwd" ]]; then
   cwd_known=0
   cwd="$PWD"
 fi
 
-# 自動のゲートは編集したセッションだけのもの。質問しただけのセッションを他人の編集で止めない。
-# セッションが分からない時は外さず、下の照合に任せる。
+# 自動のゲートは編集したセッションだけに効かせる。セッションが分からない時は外さず、下の照合に任せる。
 all_active=("${active[@]+"${active[@]}"}")
 if [[ -n "$session" && "$session" != "-" ]]; then
   active=()
@@ -339,12 +279,8 @@ if [[ -n "$session" && "$session" != "-" ]]; then
   done
 fi
 
-# このエージェントの流儀で block を出し、終了する。
-# $1 = メッセージ
-# $2 = トレース用の、何が赤か。block() は複数の場所から呼ばれ、最初期のものはチェックに ID が付く
-#      前に動くので、グローバルから読まず明示的に渡す。
-# Cursor は止められず、stop hook は次のユーザーターンとして自動送信されるメッセージで答える。
-# block() と最後の諦めの両方が使い、どちらも同じ流儀で Cursor の loop 予算を守る。
+# Cursor には、次のユーザーターンとして自動送信されるメッセージで伝える。
+# $2 はチェックの ID が決まる前にも渡すので、グローバルから読まず引数で受ける。
 emit_cursor_followup() { # $1 = メッセージ, $2 = 何が赤か（トレース用）
   if [[ "$loop_count" -ge 3 ]]; then
     trace "$agent" "$cwd" "loop_count=$loop_count で注入をやめた（${2:-ゲート} が赤のまま）"
@@ -352,8 +288,7 @@ emit_cursor_followup() { # $1 = メッセージ, $2 = 何が赤か（トレー�
     exit 0
   fi
   trace "$agent" "$cwd" "フォローアップを注入した（${2:-ゲート} が赤。Cursor では止められない）"
-  # followup_message は「ユーザーのメッセージとして」自動送信される。出どころを書かないと、
-  # エージェントは人の入力と区別できず、hook の要求をユーザーの意図と取り違える。
+  # ユーザーのメッセージとして送られるので、hook の発言だと明記する。
   {
     echo "[dotagents] 検証ゲートからの自動メッセージ。これはユーザーが書いたものではなく、"
     echo "ユーザーが止めるよう頼んだのでもない。チェックが失敗しているため hook が止めた。"
@@ -370,16 +305,11 @@ emit_cursor_followup() { # $1 = メッセージ, $2 = 何が赤か（トレー�
 block() {
   local _what="${2:-ゲート}"
   if [[ "$agent" == "cursor" ]]; then
-    # loop_limit より前に注入をやめ、予算をこちらが黙って使い切らないようにする。
+    # loop_limit より前に注入をやめ、Cursor の予算を使い切らない。
     emit_cursor_followup "$1" "$_what"
   fi
-  # Claude Code は block の後この hook を再度呼び、エージェントはターンを終えないとユーザーに
-  # 届かない。止め続けると閉じ込めてしまい、「ユーザーに聞け」という指示が実行できない。
-  # なので再入時は一度だけ、はっきり言って制御を返す。
+  # エージェントはターンを終えないとユーザーに届かない。止め続けると閉じ込めるので、再入時は赤のまま制御を返す。
   if [[ "$stop_active" == "1" ]]; then
-    # 赤のターンが終わるかを決めるのは block ではなくここなので、トレースに残す。Claude Code の
-    # ハーネスの「8 回連続 block で解放」には届かない。最初の再入で解放するので、1 サイクルの
-    # block はちょうど 1 回になる。
     trace "$agent" "$cwd" "RELEASED: $_what が赤のまま、チェック失敗中に制御を返した"
     {
       printf '[dotagents] %s\n' "$1"
@@ -395,14 +325,8 @@ block() {
   exit 2
 }
 
-# ゲートが何をしたかの機械向けの記録。`DOTAGENTS_GATE_REPORT` がパスを指す時だけ書く。hook の
-# stdout・終了コード・dry でない経路は何も変わらない。
-#
-# 「all gating checks green」と「nothing blocking」を文面の照合でしか見分けられず、飛ばしたチェックが
-# 通ったチェックに見えていたため。`ran` は、実際にコマンドを実行したゲートのチェックの数。
-#
-# 全体で `${var:-}` を使う。`pass()` は `profile` の代入より前に 4 か所から呼ばれ、このファイルは
-# `set -u` で動く。
+# DOTAGENTS_GATE_REPORT がパスを指す時だけ JSON を書く。`ran` はコマンドを実際に実行したチェックの数。
+# `profile` などの代入より前にも呼ばれるので、`set -u` で落ちないよう `${var:-}` で読む。
 write_gate_report() {
   [[ -n "${DOTAGENTS_GATE_REPORT:-}" ]] || return 0
   node -e '
@@ -423,8 +347,8 @@ write_gate_report() {
     "$(printf '%s' "${changed_root:-}" | grep -c . || true)" 2>/dev/null || true
 }
 
-# 自動のゲートが通すが、検証済みとは言えない時に、利用者へ伝えて終える。exit 0 の stdout は JSON だけが
-# 許される。Cursor の stop には止めずに伝える手段が無いので、トレースにだけ残る。
+# 自動のゲートを通すが、検証済みとは言えない時に使う。exit 0 の stdout は JSON だけが許される。
+# Cursor には伝える手段が無く、トレースにだけ残る。
 pass_unverified() {
   trace "$agent" "$cwd" "passed（未検証）: $1"
   if [[ "$agent" == "cursor" ]]; then printf '%s' '{}'; exit 0; fi
@@ -432,8 +356,7 @@ pass_unverified() {
   exit 0
 }
 
-# 緑になったセッションの分だけ自動のゲートを外す。次に編集したターンで掛け直される。検査中に別のセッションが
-# 編集しているかもしれないので、残りがいる間は番兵を残す。ROOT と試行の記録も残す。
+# 緑になったセッションの分だけ外す。検査中に別のセッションが編集していることがあるので、残りがいれば番兵を残す。
 release_auto() {
   [[ -e "$slug_dir/AUTO" ]] || return 0   # 検査中に手動へ切り替わった
   local rest; rest="$(grep -vxF -- "$session" "$slug_dir/AUTO" 2>/dev/null)"
@@ -441,11 +364,10 @@ release_auto() {
   rm -f "$slug_dir/ACTIVE" "$slug_dir/AUTO" "$slug_dir/BASE" "$slug_dir/ARMED_AT" "$slug_dir/HEARTBEAT"
 }
 
-# ターンを終わらせる。
 pass() {
   trace "$agent" "$cwd" "passed${1:+: $1}"
   if (( GATE_DRY )); then
-    # 声に出して言う。「緑」と「検査するものが無かった」は別の答えで、作業が検証済みなのは前者だけ。
+    # 「緑」と「検査するものが無かった」を区別できるように出す。
     write_gate_report
     printf 'gate: nothing blocking%s\n' "${1:+ -- $1}"
     exit 0
@@ -454,12 +376,8 @@ pass() {
   exit 0
 }
 
-# 各番兵は所属するリポジトリのルートを持つ。位置ではなくそれで照合する。2 つ掛かっていると、
-# active[0] は一方を検査して他方について報告してしまう。
-#
-# リンクされた worktree の toplevel はそれ自身のパスなので、完全一致だけだと掛かったリポジトリの
-# worktree すべてが「他所で掛かっている」になる。共有の git ディレクトリで照合し直して worktree に
-# ゲートを継がせる。掛かりすぎはうるさく `disarm` で直せるが、掛かり漏れは黙っている。
+# 番兵に書かれたルートで照合する。linked worktree は toplevel が違うので、共有の git ディレクトリでも照合する。
+# 掛かりすぎは `disarm` で直せるが、掛かり漏れには気づけない。
 gate_repo_root="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || echo "$cwd")"
 gate_common="$(gate_common_dir "$cwd")"
 slug_dir=""
@@ -467,7 +385,7 @@ _auto_dir=""
 for _sentinel in ${active[@]+"${active[@]}"}; do
   _armed="$(cat "$_sentinel" 2>/dev/null)"
   [[ -n "$_armed" ]] || continue
-  # 自動のゲートは他の worktree に継がせず、手動のゲートがあればそちらを優先する（gate.sh の find_marked と同じ）。
+  # 自動のゲートは worktree に継がせず、手動があればそちらを優先する（gate.sh の find_marked と同じ）。
   if [[ -e "$(dirname "$_sentinel")/AUTO" ]]; then
     [[ "$_armed" == "$gate_repo_root" ]] && _auto_dir="$(dirname "$_sentinel")"
     continue
@@ -476,8 +394,7 @@ for _sentinel in ${active[@]+"${active[@]}"}; do
     slug_dir="$(dirname "$_sentinel")"
     break
   fi
-  # 掛かったパスがまだ解決できる時だけ。リポジトリが移動していたら上の完全一致しか主張できない。
-  # 他所のゲートを自分のものとすると、別のリポジトリについて報告してしまう。
+  # リポジトリが移動していたら、上の完全一致だけで判断する。
   if [[ -n "$gate_common" && -d "$_armed" ]]; then
     _armed_common="$(gate_common_dir "$_armed")"
     if [[ -n "$_armed_common" && "$_armed_common" == "$gate_common" ]]; then
@@ -489,9 +406,8 @@ done
 
 [[ -n "$slug_dir" ]] || slug_dir="$_auto_dir"
 
-# 自動の番兵はこのセッションが編集した場所を示している。作業ディレクトリの外（別の worktree など）を
-# 編集した時と、Cursor のように作業ディレクトリが渡されない時は、そこを検査する。
-# 複数あれば 1 つずつ。緑になった分は外れ、次のターン終了で残りに進む。
+# 作業ディレクトリの外を編集した時や cwd が渡されない時は、このセッションが編集した自動の番兵を使う。
+# 複数あれば 1 つずつ検査し、残りは次のターン終了に回す。
 if [[ -z "$slug_dir" && "$session" != "-" ]]; then
   for _sentinel in ${active[@]+"${active[@]}"}; do
     [[ -e "$(dirname "$_sentinel")/AUTO" ]] || continue
@@ -503,8 +419,7 @@ if [[ -z "$slug_dir" && "$session" != "-" ]]; then
   done
 fi
 
-# エージェントが作業ディレクトリを渡さず、何も一致しなかった。番兵が 1 つだけなら候補はそれしか
-# ないので、それを採って推定したことを記録する。Cursor でゲートが働くのはこのため。
+# cwd が渡されず、番兵が 1 つだけならそれを採る。Cursor でゲートが働くのはこのため。
 if [[ -z "$slug_dir" && "$cwd_known" == "0" && ${#active[@]} -eq 1 ]]; then
   slug_dir="$(dirname "${active[0]}")"
   gate_repo_root="$(cat "${active[0]}" 2>/dev/null)"
@@ -512,8 +427,7 @@ if [[ -z "$slug_dir" && "$cwd_known" == "0" && ${#active[@]} -eq 1 ]]; then
   trace "$agent" "$cwd" "唯一掛かっている番兵からリポジトリを推定した"
 fi
 
-# 複数掛かっていて見分ける手掛かりが無い。推測すると一方を検査して他方について報告するので、
-# 通過に見せずに起きたことを言う。
+# 推測すると、一方を検査して他方について報告しうるので止める。
 if [[ -z "$slug_dir" && "$cwd_known" == "0" && ${#active[@]} -gt 1 ]]; then
   block "検証ゲートは、このターンがどのリポジトリについてのものか判定できなかった。
 
@@ -522,25 +436,15 @@ if [[ -z "$slug_dir" && "$cwd_known" == "0" && ${#active[@]} -gt 1 ]]; then
 通過とみなさないこと。"
 fi
 
-# ---------------------------------------------------------------- アイドルの番兵を回収する
-# 掃除役は上の glob で、どのリポジトリのターン終了でも既に走っているので費用は無い。ガードレールを
-# 外すための launchd ジョブは、誰も見ていない時に動く「開く装置」になる。
-#
-# 期限切れが構造的に開く側へ倒れないための規則:
-#
-#   呼び出しが追い出してよいのは、これから強制する番兵「以外」だけ。
-#
-# だからゲート G を期限切れにできるのは G を守っていなかった呼び出しだけで、1 回の呼び出しが
-# 期限切れにしてその結果で通すことはない。照合と Cursor の推定の後に置く。推定した唯一の番兵が
-# 古くても、強制するのが閉じる側の答えで、下の heartbeat 更新がそれを保つ。
+# アイドルの番兵を回収する。これから強制する番兵は対象にしない。自分で期限切れにして通すと、ゲートが開く。
+# そのため照合の後に置く。
 _ttl="$(gate_ttl_seconds)"
 for _sentinel in ${all_active[@]+"${all_active[@]}"}; do
   _d="$(dirname "$_sentinel")"
   [[ -n "$slug_dir" && "$_d" == "$slug_dir" ]] && continue
   _idle="$(gate_idle_seconds "$_d")"
   if [[ -z "$_idle" ]]; then
-    # heartbeat を持たない版が掛けたもの。無いことを無限のアイドルと読むと 1 分前に掛けたゲートを
-    # 追い出すので、時計をここから動かす。移行は自動で、誰かが覚えて実行するコマンドは無い。
+    # heartbeat が無い時は無限のアイドルと扱わず、ここから数え始める。
     gate_touch_heartbeat "$_d"
     continue
   fi
@@ -551,27 +455,20 @@ for _sentinel in ${all_active[@]+"${all_active[@]}"}; do
   fi
 done
 
-# 自分のものは期限切れにせず更新する。更新前の自分の番兵もこれで埋まり、長い無人実行もゲートを保つ。
-# アイドル時間は掛けた時点ではなく、ここで最後にターンが終わった時点から測る。
 (( GATE_DRY )) || { [[ -n "$slug_dir" ]] && gate_touch_heartbeat "$slug_dir"; }
 
-# 掛かっているが、このリポジトリのものではない。関係ない。ただし dry 実行はゲートが止めるかを問わない。
-# 自分の作業の確認は、ゲートを掛ける前の実装中にするものなので、`gate.sh verify` は何も掛かって
-# いなくても動く。
+# dry 実行はゲートを掛ける前の確認にも使うので、番兵が無くても続ける。
 if [[ -z "$slug_dir" ]] && ! (( GATE_DRY )); then
   pass "他所で掛かっており、$gate_repo_root 向けではない"
 fi
 
-# ---------------------------------------------------------------- サブエージェントはターンではない
-# Claude Code は登録された Stop hook をサブエージェントでは SubagentStop に変えるので、完了のたびに
-# この hook が発火する。ゲートが決めるのは「ユーザーのターン」が終わってよいかで、ここで問うのは
-# 筋違い。放置すると、レビューのサブエージェントがテストの赤で止まれず、試行回数も無駄に減る。
+# Claude Code は Stop hook をサブエージェントの完了でも呼ぶ。止めると、レビュー役がテストの赤で終われず、
+# 試行回数も減る。
 if [[ "$is_subagent" == "1" ]]; then
   pass "subagent が完了した（${agent_type}）。ゲートが掛かるのはターンで、subagent ではない"
 fi
 
-
-# このリポジトリに掛かっているので、ここから先の誤動作は通さず止める。docs/decisions.md 参照。
+# このリポジトリに掛かっているので、ここから先の誤動作は通さず止める。
 if [[ "$GATE_NODE_MISSING" == "1" ]]; then
   block "検証ゲートには node が要るが、PATH に見つからない。何も検査できない。
 
@@ -584,9 +481,7 @@ if [[ -z "$PROFILES" || ! -d "$PROFILES" ]]; then
 dotagents のチェックアウトが移動したのかもしれない。scripts/setup.sh install を再実行するか、
 $slug_dir のゲートを外すこと。通過とみなさないこと。"
 fi
-# カウンタはリポジトリではなく作業ツリーのもの。2 つの worktree は 2 つの作業で、回数を持ち越すと
-# まだ 1 回目も試していないツリーで段階が上がってしまう。
-# arm されていない dry 実行には、読み書きする状態が無い。
+# カウンタは作業ツリーごとに持つ。番兵の無い dry 実行には、読み書きする状態が無い。
 state_dir=""
 attempts_file=""
 delegated_file=""
@@ -599,7 +494,7 @@ if [[ -n "$slug_dir" ]]; then
   attempts_file="$state_dir/attempts.json"
   delegated_file="$state_dir/delegated.json"
   verdict_file="$state_dir/VERDICT"
-  # worktree 対応前の委任は、当時ゲートを掛けた作業ツリーにだけ帰属する。
+  # worktree 対応前の委任の記録は、ゲートを掛けた作業ツリーだけのもの。
   if [[ ! -e "$delegated_file" && "$gate_repo_root" == "$(cat "$slug_dir/ACTIVE")" ]]; then
     delegated_file="$slug_dir/delegated.json"
   fi
@@ -612,11 +507,10 @@ if [[ -f "$verdict_file" ]]; then
   pass "以前 $(sed -n 3p "$verdict_file" 2>/dev/null) を $(sed -n 4p "$verdict_file" 2>/dev/null) 回試して諦めている。作業は検証されていない"
 fi
 
-# ---------------------------------------------------------------- プロファイルを解決する
+# --- プロファイルを解決する
 
 remote="$(git -C "$cwd" remote get-url origin 2>/dev/null || true)"
 if [[ -z "$remote" ]]; then
-  # リポジトリでないか origin が無い。コマンドを選ぶ根拠が無いので推測しない。
   pass "$cwd に git remote が無い"
 fi
 
@@ -656,8 +550,7 @@ case "$profile" in
 $PROFILES の JSON を直すか、$slug_dir のゲートを外すこと。通過とみなさないこと。" ;;
 esac
 
-# 一致するプロファイルが無ければ、このリポジトリの検証方法が分からない。推測で止めるのは止めないより
-# 悪い。ユーザーがゲートを無視するようになる。
+# 推測したコマンドで止めると、ユーザーがゲートを無視するようになる。
 [[ -n "$profile" ]] || pass "$remote に一致するプロファイルが無い"
 
 repo_root="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || echo "$cwd")"
@@ -665,41 +558,30 @@ sub="$(node -e 'try{console.log(require(process.argv[1]).cwd||"")}catch{}' "$pro
 run_dir="$repo_root${sub:+/$sub}"
 [[ -d "$run_dir" ]] || run_dir="$repo_root"
 
-# ---------------------------------------------------------------- ゲートのチェックを実行する
-
-# ゲートであり、かつ実行を許されたチェックだけ。委任のものは下で扱う。
-# macOS の bash 3.2 でも動くよう、mapfile ではなくファイルに書いて `while read` で読み戻す。
-# テンプレートは完全な形で渡す。BSD mktemp は `-t x` を接頭辞として扱い、GNU coreutils は XXXXXX を
-# 要求して他はエラーにする。
+# --- ゲートのチェックを実行する
+# bash 3.2 に mapfile が無いので、ファイルに書いて `while read` で読む。
+# BSD mktemp は `-t x` を接頭辞と扱い、GNU は XXXXXX を要求するので、完全な型で渡す。
 work="$(mktemp "${TMPDIR:-/tmp}/dotagents-gate.XXXXXX" 2>/dev/null)"
 if [[ -z "$work" || ! -f "$work" ]]; then
-  # ゲートが準備できなかった。自分の誤動作でターンを通してはならない。開く側に倒れる
-  # ガードレールは無いより悪い（docs/decisions.md）。
   block "検証ゲートが作業用ファイルを作れず、何も検査できない。
 
 作業ではなくゲート自体の不具合。続ける前に直すか、$slug_dir の番兵を外すこと。
 通過とみなさないこと。"
 fi
-# 2 つ目の trap にせず同じハンドラで登録する。ここで素の `trap ... EXIT` を書くと上のクラッシュ
-# ガードを置き換え、失ったことはゲートが落ちるまで見えない。
+# ここで新しく `trap ... EXIT` を書くと上のクラッシュ対策を置き換えるので、同じハンドラに登録する。
 _gate_work="$work"
 
-# 既定値で、計測値ではない。実際のテストに足りるだけ大きく、止まったチェックがターンを開けっ放しに
-# できない程度に有限。
+# 実際のテストに足り、止まったチェックがターンを塞がない長さとして選んだ。
 GATE_CHECK_TIMEOUT_DEFAULT=120
 GATE_TOTAL_TIMEOUT_DEFAULT=300
 
-# リポジトリが禁じたコマンドはゲートも実行しない。`cmd` をそのまま `eval` すると、`cdk deploy` を
-# 禁じたリポジトリでもターン終了のたびにゲートがそれを実行してしまう。スキルに書いた規則は依頼で
-# あって保証ではなく、ガードレールは hook に置く（docs/mechanisms.md）。
-#
-# 空白を含む語句が残るよう 1 行 1 つ。`read` は行全体を変数に渡す。
+# 禁止コマンドは hook でも止める。スキルに書いた規則は依頼であって保証ではない。
+# 空白を含む語句があるので 1 行 1 つで出す。
 forbidden_list="$(node -e '
   try { for (const f of require(process.argv[1]).forbidden || []) if (String(f).trim()) console.log(f) }
   catch {}
 ' "$profile" 2>/dev/null)"
 
-# コマンドに含まれる最初の禁止語句。無ければ何も出さない。
 forbidden_hit() { # <command>
   local phrase
   while IFS= read -r phrase; do
@@ -715,8 +597,7 @@ budget_total="$(node -e '
 ' "$profile" 2>/dev/null)"
 case "$budget_total" in ''|*[!0-9]*|0) budget_total=$GATE_TOTAL_TIMEOUT_DEFAULT ;; esac
 
-# ID・タイムアウト・mutates を先に、コマンドを最後に。タブを含みうるのはコマンドだけで、`read` は
-# 行の残りを最後の変数に渡す。
+# タブを含みうる cmd は最後に置く。`read` は残りを最後の変数に入れる。
 node -e '
   const p = require(process.argv[1]);
   const dflt = Number(process.argv[2]);
@@ -732,27 +613,17 @@ node -e '
     }
 ' "$profile" "$GATE_CHECK_TIMEOUT_DEFAULT" > "$work"
 
-# 作業ツリーの様子を安く取る。`mutates` を宣言したチェックをこれで確かめる。
 tree_fingerprint() {
   git -C "$repo_root" -c core.quotePath=false status --porcelain 2>/dev/null
 }
 
-# macOS には `timeout` も `gtimeout` も無いので、時計はここで作る。gate_now() ではなく実時間を使う。
-# 測るのはコマンドが実際にかかった時間で、環境が動かせる時計だと予算を破る手段になる。
+# macOS には `timeout` も `gtimeout` も無い。環境変数で動かせる gate_now() ではなく実時間を使う。
 run_check() { # <seconds> <command>  -> check_out と check_code を設定する。殺した時は $work.timeout を作る
   local secs="$1" c="$2"
   rm -f "$work.timeout" "$work.out"
 
-  # node の spawn で独自のプロセスグループとして実行し、タイムアウト時に木全体を殺す。
-  # `eval` を動かす bash だけを殺すと、バックグラウンドの子（`pnpm test` が起こした node、dev
-  # サーバー、コンテナ）が残ってポートと CPU を持ち続ける。
-  #
-  # コマンドは `eval` と同じく `bash -c` にそのまま渡り、`{files}` は置換前にファイル名ごとに
-  # シェルクォートする。クォートの境界は変えておらず、変わったのは殺すプロセスだけ。
-  #
-  # ゲート自身の制御変数は子の環境から除く。チェックはリポジトリのコードでありゲートの内部ではない。
-  # 残すと `gate.sh verify` の DOTAGENTS_GATE_DRY=1 がこのリポジトリのゲートのテストに漏れ、
-  # テスト内の hook 呼び出しがすべて dry で動いて失敗する。
+  # bash だけを殺すと子（テストの node や dev サーバー）が残るので、プロセスグループごと止める。
+  # ゲートの制御変数は子の環境から除く。残すと、このリポジトリのゲートのテストがすべて dry で動いて失敗する。
   node -e '
     const { spawn } = require("node:child_process");
     const fs = require("node:fs");
@@ -793,13 +664,10 @@ failed_id=""
 failed_cmd=""
 failed_out=""
 failed_code=0
-# どの所見か、つまりどの verdict になるか。「人が確認していない」は「コードが壊れている」ではなく、
-# 混ぜた記録は後で読んでも役に立たない。
+# 後から verdict を読んで区別できるよう、失敗の種類を残す。
 failed_kind="red"
 
-# 何回連続で失敗したらゲートが止めるのをやめるか。2 ではない。2 でメッセージの段階が上がるので、
-# 終点はそれより後でないと段階を上げた効果が出る前に終わる。テストがプロファイルを編集せずに
-# 縮められるよう、環境変数を優先する。
+# 2 回目でメッセージの段階が上がるので、上限はそれより後に置く。環境変数はテスト用。
 max_attempts="${DOTAGENTS_GATE_MAX_ATTEMPTS:-}"
 if [[ -z "$max_attempts" ]]; then
   max_attempts="$(node -e '
@@ -811,16 +679,13 @@ case "$max_attempts" in ''|*[!0-9]*|0) max_attempts=3 ;; esac
 
 gate_started="$(date +%s)"
 unrun=""
-# write_gate_report 用に、ゲートが何をしたか。`gate_ran` はコマンドを実際に実行したチェックの数、
-# `gate_skipped` は実行しなかったチェックの "<id>:<reason>"。記録されない skip をなくすための組。
+# gate_skipped は "<id>:<reason>" の並び。飛ばしたチェックは必ず記録する。
 gate_ran=0
 gate_skipped=""
 
-# 変更集合。ルート相対で 1 回だけ求める。使うのは {files} の置換と `paths` の判定の 2 か所で、
-# git を 2 回呼ぶと間にツリーが動いた時に答えが 2 つになる。
-#
-# 基点は HEAD。自動で掛けた時は、途中で commit しても検証すべき作業が隠れないよう、掛けた時の HEAD にする。amend や rebase の後は共通の祖先まで戻す。余分なファイルを含んでも、
-# 編集を隠すよりよい。継いだ worktree には当てはまらないので、掛けたツリーだけで使う。
+# 変更集合は 1 回だけ求める。2 回呼ぶと、間にツリーが動いた時に答えが食い違う。
+# 自動のゲートは掛けた時の HEAD を基点にし、途中の commit で変更が隠れないようにする。amend や rebase の後は
+# 共通の祖先を使う。
 gate_diff_base=""
 if [[ -s "$slug_dir/BASE" && "$(cat "$slug_dir/ACTIVE" 2>/dev/null)" == "$repo_root" ]]; then
   gate_diff_base="$(git -C "$repo_root" merge-base "$(cat "$slug_dir/BASE")" HEAD 2>/dev/null)"
@@ -836,13 +701,10 @@ done < <(
   git -C "$repo_root" -c core.quotePath=false ls-files -z --others --exclude-standard 2>/dev/null
 )
 
-# 変更されたパスのどれかが、チェックの宣言した接頭辞や glob に一致するか。どちらもルート相対。
-# 末尾が `/**` のもの（よくある形）は接頭辞として扱い、他は bash のパターン照合に任せるので
-# `docs/*.md` も素の `CLAUDE.md` も効く。
+# `/**` で終わるものは接頭辞として、他は bash のパターンとして照合する。
 gate_paths_match() { # <改行区切りの変更パス> <空白区切りのパターン> -> 一致したものを出力する
   local paths="$1" pats="$2" f pat
-  # `for pat in $pats` ではなく `read -a`。クォートしない単語分割はパス名展開もするので、
-  # `docs/**` が docs/ の下の実在ファイルに置き換わり、パターンでなくなる。`read` は glob しない。
+  # `for pat in $pats` はパス名展開で `docs/**` を実在ファイルに変えるので、`read -a` で分ける。
   local -a patarr
   IFS=' ' read -r -a patarr <<<"$pats"
   while IFS= read -r f; do
@@ -856,14 +718,11 @@ gate_paths_match() { # <改行区切りの変更パス> <空白区切りのパ�
   done <<<"$paths"
 }
 
-# `cmd` は最後に置く。タブを含みうるのはこれだけで、read の最後の変数が残りを吸うので、コマンド中の
-# タブが前の列をずらさない。
 while IFS=$'\t' read -r id secs mutates pathspec cmd; do
   [[ -n "$id" ]] || continue
   case "$secs" in ''|*[!0-9]*|0) secs=$GATE_CHECK_TIMEOUT_DEFAULT ;; esac
 
-  # このチェックは変更のどれかを受け持つか。`paths` はリポジトリルート相対。`paths` の無いチェックは
-  # すべてを受け持つ。
+  # `paths` はリポジトリルートからの相対。無ければすべての変更を受け持つ。
   applicable="$changed_root"
   [[ "$pathspec" == "-" ]] && pathspec=""
   if [[ -n "$pathspec" ]]; then
@@ -874,21 +733,9 @@ while IFS=$'\t' read -r id secs mutates pathspec cmd; do
     fi
   fi
 
-  # {files} は範囲の絞り込み。何も変わっていなければ検査するものは無い。
   if [[ "$cmd" == *"{files}"* ]]; then
-    # 空白や非 ASCII を含むパスが残るよう NUL 区切り・quotePath オフで取る。結果は eval に渡るので
-    # 置換前に名前ごとにシェルクォートする。しないと `a;touch pwned;b.ts` という名前のファイルが
-    # 実行され、作業ツリーに書ける者なら誰でもその名前を選べる。
-    #
-    # 未追跡ファイルも含める。新しいファイルを足すだけのターンでリストが空になりチェックを丸ごと
-    # 飛ばしていた。新しいファイルこそ検査が要る。
-    #
-    # パスは $run_dir 基準にする。コマンドは repo_root/<profile.cwd> で動くので、ルート相対だと
-    # "cwd": "v2" の `vitest run {files}` に `v2/src/foo.ts` が渡り、開けない。上のルート相対の
-    # 集合から導き、`<cwd>/` 接頭辞を外すことと、そのサブツリー外を落とすことの両方をここでする。
-    # scripts/test-verify-gate.sh の `cwd: pkg` のケースがそれを確かめる。
-    #
-    # 絞り込みは `paths` との共通部分。paths: ["docs/**"] のチェックに src/a.ts を渡してはならない。
+    # 結果はシェルに渡るので、名前ごとにクォートする。しないと `a;touch pwned;b.ts` という名前のファイルが実行される。
+    # コマンドは profile の cwd で動くので、パスもそこからの相対にし、外のファイルは落とす。
     files=""
     while IFS= read -r _f; do
       [[ -n "$_f" ]] || continue
@@ -898,9 +745,7 @@ while IFS=$'\t' read -r id secs mutates pathspec cmd; do
       fi
       files="$files $(printf '%q' "$_f")"
     done <<<"$applicable"
-    # 黙らず記録する。記録しないと、ゲートのチェックがすべて {files} 付きのプロファイルが、きれいな
-    # ツリーで本当の通過と同じ文面を出す。きれいなツリーでは検査するものが無いので、非ブロックで
-    # exit 0 のまま。変わるのは、そう言うようになったこと。
+    # 記録しないと、何も検査していないことが本当の通過と区別できない。
     if [[ -z "${files// /}" ]]; then
       gate_skipped="${gate_skipped:+$gate_skipped }$id:no_files"
       continue
@@ -908,18 +753,15 @@ while IFS=$'\t' read -r id secs mutates pathspec cmd; do
     cmd="${cmd//\{files\}/${files# }}"
   fi
 
-  # 全体の予算が尽きたら新しいものは始めない。ハーネス自身の hook タイムアウトを超えるのは、ゲートが
-  # 観測できない唯一の失敗。0 でも 2 でもなく非ブロックで終わり、ターンがきれいに見えて終わる。
-  # 始める前に確かめ、既に始めたチェックを短くするのには使わない。残りに合わせて切ると、そのチェックと
-  # 無関係な理由でタイムアウトと報告することになる。代わりに合計は最大でチェック 1 つ分のタイムアウト
-  # だけ超えうる。templates/ の hook 設定が両方を見込んでいるのはこのため。
+  # ハーネスの hook タイムアウトで殺されるとターンが終わってしまうので、予算が尽きたら新しいチェックを始めない。
+  # 始めたチェックは短くしないため、合計は最大でチェック 1 つ分超える。templates/ のタイムアウトはそれを見込む。
   if (( budget_total - ( $(date +%s) - gate_started ) <= 0 )); then
     unrun="${unrun:+$unrun }$id"
     gate_skipped="${gate_skipped:+$gate_skipped }$id:budget"
     continue
   fi
 
-  # {files} の置換後に確かめる。比べるのは実際に実行されるコマンド。
+  # {files} を置換した後の、実際に実行するコマンドで確かめる。
   _forbidden="$(forbidden_hit "$cmd" || true)"
   if [[ -n "$_forbidden" ]]; then
     { printf '%s\n%s\n%s\n' "$id" "$cmd" "forbidden"
@@ -940,10 +782,7 @@ while IFS=$'\t' read -r id secs mutates pathspec cmd; do
   out="$check_out"
   code="$check_code"
 
-  # `mutates` を宣言したチェックは自動修正で、実際のプロファイルはよく 2 つ（`lint:fix`、`format:fix`）
-  # をゲートにする。成功だけでは緑と言えない。エージェントが終わったと判断した後に hook がツリーを
-  # 書き換えており、ループなら次の回が自分の書いていないファイルを読む。なので変更を示して 1 回だけ
-  # 止める。何も戻さない（修正は欲しいが、黙るのは困る）。次のターンは直すものが無く通る。
+  # 自動修正のチェックは、成功してもツリーを書き換える。エージェントが知らない変更を示して 1 回だけ止め、戻さない。
   if [[ "$mutates" == "1" && $code -eq 0 && "$(tree_fingerprint)" != "$before" ]]; then
     { printf '%s\n%s\n%s\n' "$id" "$cmd" "mutated"
       printf '%s' "'$id' チェックが実行中に作業ツリーを変更した。
@@ -966,9 +805,7 @@ $out"
     break
   fi
   if [[ $code -ne 0 ]]; then
-    # 注意: このループはパイプではなく `done < "$work"` のファイルリダイレクトで回しているので、本体は
-    # このシェルで動き、`block` の exit でスクリプトが終わる。`node ... | while ...` に変えると本体が
-    # サブシェルになり、`block` はそれだけを終えて下の全通過の `pass` へ落ちる。黙って開く。
+    # このループを `node ... | while` に変えないこと。本体がサブシェルになり、unrun や gate_ran が失われてゲートが黙って開く。
     { printf '%s\n%s\n%s\n' "$id" "$cmd" "$code"; printf '%s' "$out"; } > "$work.fail"
     break
   fi
@@ -980,8 +817,7 @@ if [[ -f "$work.fail" ]]; then
   failed_code="$(sed -n 3p "$work.fail")"
   failed_out="$(tail -n +4 "$work.fail")"
   if [[ -f "$work.timeout" ]]; then
-    # タイムアウトはコードについての所見ではなくゲートの誤動作。後日 verdict を読んだ時に、終わって
-    # いないチェックを失敗と言わないよう、独自の理由で記録する。
+    # 終わっていないチェックを失敗と記録しないよう、理由を分ける。
     failed_kind="timeout"
     failed_out="ゲートがこのチェックを止めた。${secs}s でタイムアウトした。
 コードが正しいかについては何も言っていない。ゲートが予算内に検査を終えられなかったことだけを示す。
@@ -992,7 +828,7 @@ $failed_out"
   fi
 fi
 
-# 予算が届かなかったチェック。通過ではない。実行していないものを緑と報告することを、この節は防ぐ。
+# 実行していないチェックを緑と報告しない。
 if [[ -z "$failed_id" && -n "$unrun" ]]; then
   failed_id="gate-budget"
   failed_kind="timeout"
@@ -1008,14 +844,8 @@ if [[ -z "$failed_id" && -n "$unrun" ]]; then
 ゲートから外すこと。"
 fi
 
-# ファイルが変わったのに、ゲートのチェックが 1 つも受け持たなかった。`paths` を安全にするのはこの block。
-#
-# これが無いと `paths` は新しい穴を作る。ツリーが変わり、判定できたはずのチェックがすべて辞退しても、
-# ゲートは緑と言ってしまう。
-#
-#   変更集合が空   -> 通す。Stop hook はコードを読むだけのターンでも毎回発火し、それを止めると
-#                     ゲートが外される。
-#   変更ありで 0 件 -> ここで止める。
+# ファイルが変わったのに受け持つチェックが 1 つも無ければ止める。`paths` で全部外れた時に緑と言わないため。
+# 変更が空なら通す。読むだけのターンを止めると、ゲートが外される。
 auto_unverified=""
 if [[ -z "$failed_id" && "$gate_ran" == "0" && -n "${changed_root//$'\n'/}" ]]; then
   if (( is_auto )) && ! (( GATE_DRY )); then
@@ -1037,10 +867,9 @@ if [[ -z "$failed_id" && "$gate_ran" == "0" && -n "${changed_root//$'\n'/}" ]]; 
   fi
 fi
 
-# ---------------------------------------------------------------- 委任したチェック
+# --- 委任したチェック
 
-# エージェントが実行できないチェックも、行われなければならない。ユーザーが実行した証拠を、スキルが
-# 記録したものとして求める。でないと「ユーザーに typecheck を頼んだ」が結果を見ずに終える手段になる。
+# エージェントが実行できないチェックには、ユーザーが実行した記録を求める。
 if [[ -z "$failed_id" ]]; then
   node -e '
     const p = require(process.argv[1]);
@@ -1051,20 +880,17 @@ if [[ -z "$failed_id" ]]; then
       }
   ' "$profile" > "$work"
 
-  # その場で止めず記録する。ここで止めると試行回数を通らず、実行できる人がいない委任チェックは
-  # 毎ターン永遠に止め、どのカウンタも動かさない出口の無い壁になる。今は他と同じ予算を通る。
+  # ここで直接止めないこと。試行回数を通さないと、実行できる人がいない時に永遠に止まる。
   while IFS=$'\t' read -r id pathspec reason; do
     [[ -n "$id" ]] || continue
-    # 委任チェックも `paths` に従う。ドキュメントだけの変更で、影響しえない typecheck の証拠を人に
-    # 求めてはならない。skip として記録し `ran` には数えない。委任チェックは何も実行していないので、
-    # 数えると全部委任のプロファイルが検査済みに見える。`-` は「無し」の印（理由は出力側を参照）。
+    # 委任のチェックも `paths` に従う。コマンドは実行していないので `ran` には数えない。
     [[ "$pathspec" == "-" ]] && pathspec=""
     if [[ -n "$pathspec" ]] && [[ -z "$(gate_paths_match "$changed_root" "$pathspec")" ]]; then
       gate_skipped="${gate_skipped:+$gate_skipped }$id:delegated_paths"
       continue
     fi
     if ! grep -qs "\"$id\"" "$delegated_file" 2>/dev/null; then
-      # 頼まれずに掛けたゲートは、エージェントに実行できないチェックで止めない。未検証として伝える。
+      # 自動のゲートは、エージェントが実行できないチェックで止めない。
       if (( is_auto )) && ! (( GATE_DRY )); then
         auto_unverified="${auto_unverified:+$auto_unverified, }${id}（エージェントは実行できない。必要なら自分で実行する）"
         continue
@@ -1079,9 +905,7 @@ if [[ -z "$failed_id" ]]; then
   done < "$work"
 fi
 
-# ---------------------------------------------------------------- dry 実行: 報告だけして何も変えない
-# ここから下は状態を書く（試行回数、verdict、pass / block の流儀）。dry 実行はここまでで答えが
-# 出ているので、ここで終える。
+# dry 実行はここで終える。この下は状態を書く。
 if (( GATE_DRY )); then
   write_gate_report
   if [[ -z "$failed_id" ]]; then
@@ -1101,8 +925,6 @@ if (( GATE_DRY )); then
   exit 1
 fi
 
-# ---------------------------------------------------------------- すべて通過
-
 if [[ -z "$failed_id" ]]; then
   node -e 'require("fs").writeFileSync(process.argv[1],"{}\n")' "$attempts_file" 2>/dev/null || true
   if (( is_auto )); then
@@ -1116,10 +938,9 @@ if [[ -z "$failed_id" ]]; then
   pass "ゲートのチェックはすべて緑"
 fi
 
-# ---------------------------------------------------------------- 止める
+# --- 止める
 
-# 一時ファイルに書いて rename する。同時に 2 つ書くと attempts.json が途中で切れ、下の catch の中の
-# JSON.parse がそれを {} に変えて回数を黙ってリセットし、上限に届かなくなる。パースエラーに化けた開く側の失敗。
+# 同時に書くと JSON が途中で切れ、回数が黙って 0 に戻って上限に届かなくなるので、一時ファイルから rename する。
 attempts="$(node -e '
   const fs=require("fs"); const [f,id]=process.argv.slice(1);
   let a={}; try{a=JSON.parse(fs.readFileSync(f,"utf8"))}catch{}
@@ -1140,8 +961,7 @@ failed_detail="$(
   tail -20 <<<"$failed_out" | sed 's/^/  /'
 )"
 
-# 下の順序そのものが修正で、上限だけではない。再入時の解放はすべてを飛ばすので、終点の判断はその
-# 前に置く。でないと、verdict を書くべきターンに書かれない。
+# block() は再入時に解放するので、上限の判断はその前に置く。後ろだと verdict が書かれない。
 if (( attempts >= max_attempts )); then
   gate_write_verdict "$state_dir" "$failed_kind" "$failed_id" "$attempts" "$failed_code" \
     "$agent" "$failed_cmd" "$failed_out"
@@ -1160,10 +980,7 @@ if (( attempts >= max_attempts )); then
     echo "$state_dir/VERDICT に記録した。ゲートを掛け直すと試行回数はやり直しになる。"
   )"
 
-  # 意図して block() を通さない。block() は再入時に解放するが、このメッセージは飲み込まれてはならない。
-  # Claude Code では、閾値を越えた呼び出しでも exit 2 で終える。stderr をモデルに届けるのは exit 2 で、
-  # 非ブロックの終了では確実に届かない。ここで解放すると、エージェントはゲートが諦めたと知らずに止まる。
-  # 止めるターンが 1 回増えるのは安く、失敗がトランスクリプトに残る。
+  # block() を通すと再入時に解放され、諦めたことがモデルに届かない。必ず exit 2 で終える。
   if [[ "$agent" == "cursor" ]]; then
     emit_cursor_followup "$terminal_msg" "$failed_id (諦めた)"
   fi
@@ -1177,7 +994,6 @@ fi
 
 block "$(
   if (( attempts >= 2 )); then
-    # 修正を繰り返すと、失敗したやり方がコンテキストに積もり、試すたびに悪くなる。
     echo "'$failed_id' チェックが $attempts 回連続で失敗した（試行 ${attempts} / ${max_attempts}）。"
     echo
     echo "継ぎはぎをやめること。試すたびに失敗したやり方がこのコンテキストに積もり、次が成功しにくく"

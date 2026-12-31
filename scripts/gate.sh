@@ -11,15 +11,8 @@
 #   gate.sh verify [--json] [dir] ターンを終えずに、このリポジトリのゲートのチェックをいま実行する
 #   gate.sh gc                   終わったセッションが掛けたまま残したゲートを回収する
 #
-# ゲートの hook は掛けられていなければ何もしない。掛けるのは /da-verify（手動）と、編集後の hook（自動）。
-#
-# 番兵ファイルには所属するリポジトリのルートを書き、hook はディレクトリ名ではなくその中身で照合する。
-# 双方が同じ規則で slug を導く設計だと、2 つの実装が永遠に一致し続ける必要があり、ずれると
-# 委任の記録が掛けたのとは別のディレクトリへ黙って書かれる。中身で照合すれば名前に誰も依存しない。
-#
-# リポジトリに掛けると、リンクされた worktree にも掛かる（`using-git-worktrees` が推奨する並行作業の
-# 場所でゲートが外れないように）。カウンタは作業ツリーごとに持つ。ゲートを継いでも
-# 試行回数は他の作業と共有しない。
+# 掛けるのは /da-verify（手動）と編集後の hook（自動）。番兵にはリポジトリのルートを書き、hook はその中身で
+# 照合する。ディレクトリ名で照合すると、2 つの実装の slug がずれた時に黙って別の場所を見る。
 
 set -uo pipefail
 
@@ -28,20 +21,16 @@ GATE_DIR="${DOTAGENTS_GATE_DIR:-$HOME/.claude/.dotagents-gate}"
 die() { printf 'gate: %s\n' "$1" >&2; exit 1; }
 
 # >>> dotagents:gate-shared -- byte-identical in scripts/gate.sh and hooks/dotagents-verify-gate.sh.
-# lib から source せず複製している。不変条件 4（hook は消えうるパスに依存しない）のため。
-# 2 つのコピーの一致は scripts/verify-skills.sh が検査する。
+# 不変条件 4（hook は消えうるパスに依存しない）のため、lib から source せず複製する。一致は verify-skills.sh が検査する。
 #
-# --- 識別 -------------------------------------------------------------------
-# 問いが違うので 2 段に分ける。
-#   ゲートが掛かっているかはリポジトリの性質なので、共有の git ディレクトリで引く。
-#   これでリンクされた worktree がメインのチェックアウトのゲートを継ぐ。
-#   試行回数と委任の記録は作業ツリーの性質なので worktree ごとに持つ。継いでもカウンタは共有しない。
+# ゲートの有無は共有の git ディレクトリで引き、linked worktree にも継がせる。試行回数と委任の記録は
+# worktree ごとに持つ。
 gate_abs() { # <dir> <rev-parse-flag> -> 絶対パス。決められなければ空
   local d="$1" f="$2" p
   p="$(git -C "$d" rev-parse --path-format=absolute "$f" 2>/dev/null || true)"
   case "$p" in /*) printf '%s' "$p"; return 0 ;; esac
-  # git < 2.31 には --path-format が無く、素の --git-common-dir は問い合わせ元からの相対で返る。
-  # 手で解決し、どれかが空なら推測しない。`cd ""` は成功して黙って $HOME を返す。
+  # git < 2.31 には --path-format が無く、素の --git-common-dir は相対で返る。`cd ""` は失敗せず
+  # 別の場所を返すので、空なら推測しない。
   p="$(git -C "$d" rev-parse "$f" 2>/dev/null || true)"
   [[ -n "$p" ]] || return 0
   case "$p" in /*) printf '%s' "$p"; return 0 ;; esac
@@ -50,7 +39,7 @@ gate_abs() { # <dir> <rev-parse-flag> -> 絶対パス。決められなければ
 
 gate_common_dir() { gate_abs "$1" --git-common-dir; }
 
-# 主作業ツリーと Git の worktrees/<name> は別の名前空間に置く。
+# worktree の名前と衝突しないよう、主作業ツリーは別の名前空間に置く。
 gate_worktree_key() { # <dir> -> 状態の相対パス
   local g c
   g="$(gate_abs "$1" --git-dir)"
@@ -67,7 +56,7 @@ state_dir_for() { # <armed-dir> <dir>
   key="$(gate_worktree_key "$2")"
   if [[ "$key" == linked/* && ! -d "$1/$key" ]]; then
     old="$1/wt/${key#linked/}"
-    # 既存の linked worktree は同じ状態を使い続ける。旧 main と同じ実体なら帰属は決められない。
+    # 旧配置の状態があれば使い続ける。旧 main と同じ実体なら、どの作業ツリーのものか決められない。
     if [[ -d "$old" && ! "$old" -ef "$1/wt/main" ]]; then
       printf '%s' "$old"
       return
@@ -76,19 +65,13 @@ state_dir_for() { # <armed-dir> <dir>
   printf '%s/%s' "$1" "$key"
 }
 
-# --- トレース ---------------------------------------------------------------
-# 1 イベント 1 行。「何も起きなかった」と「動かなかった」を見分けるため。$HOME の下で際限なく
-# 育たないよう上限を設ける。
-#
-# hook だけでなく `gate.sh` もここへ書く。誰も覚えていないゲートを説明するのがこのファイルの役目で、
-# arm / disarm / record が残らなければその役目を果たせない。
+# trace.log は「何も起きなかった」と「動かなかった」を見分けるための記録。gate.sh の操作も残す。
 gate_trace() { # <who> <where> <what>
   [[ -d "$GATE_DIR" ]] || return 0
   local trace="$GATE_DIR/trace.log" tmp
   printf '%s\t%s\t%s\t%s\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${1:-?}" "${2:-?}" "${3:-}" >> "$trace" 2>/dev/null || true
-  # 一時ファイルに切り詰めて rename する。`tail > f.trim && mv f.trim f` は 2 手の間に隙があり、
-  # 同時に終わった 2 ターンが行を失いうる。
+  # 同時に終わった 2 ターンが行を失わないよう、PID 付きの一時ファイルから rename する。
   if [[ "$(wc -l < "$trace" 2>/dev/null || echo 0)" -gt 200 ]]; then
     tmp="$trace.trim.$$"
     tail -100 "$trace" > "$tmp" 2>/dev/null && mv -f "$tmp" "$trace" 2>/dev/null || rm -f "$tmp" 2>/dev/null
@@ -96,26 +79,22 @@ gate_trace() { # <who> <where> <what>
   return 0
 }
 
-# --- 時計 -------------------------------------------------------------------
-# エポックは mtime ではなくファイルの中身に持つ。`touch -t` の計算は BSD と GNU で違い、テストは
-# 時刻を決定的に動かす必要がある。`date +%s` は両方で同じ。
-# DOTAGENTS_GATE_NOW はそのテスト用。他では設定しない。
+# 時刻は mtime ではなくファイルの中身に持つ。`touch -t` の計算が BSD と GNU で違うため。
+# DOTAGENTS_GATE_NOW はテスト専用。
 gate_now() {
   local n="${DOTAGENTS_GATE_NOW:-}"
   case "$n" in ''|*[!0-9]*) date +%s ;; *) printf '%s' "$n" ;; esac
 }
 
-# 12 時間は計測ではなく選んだ値。長い無人実行より長く、一晩よりは短く。
+# 長い無人実行より長く、一晩より短い値として選んだ。
 gate_ttl_seconds() {
   local h="${DOTAGENTS_GATE_TTL_HOURS:-12}"
   case "$h" in ''|*[!0-9]*) h=12 ;; esac
   printf '%s' $(( h * 3600 ))
 }
 
-# このゲートで最後にターンが終わってからの秒数。経過時間ではなくアイドル時間。掛けた時点から
-# 数えると、6 時間の無人実行が途中で期限切れになり、ゲートが黙って開く。
-# heartbeat が無ければ空を返す。呼び出し側はこれを「無限にアイドル」と読んではいけない。
-# 古い gate.sh で 1 分前に掛けたゲートを追い出してしまう。
+# 最後にターンが終わってからの秒数。掛けた時点から数えると、長い無人実行の途中でゲートが黙って開く。
+# heartbeat が無ければ空を返す。無限のアイドルと扱うと、掛けたばかりのゲートを追い出す。
 gate_idle_seconds() { # <armed-dir>
   local hb now
   hb="$(cat "$1/HEARTBEAT" 2>/dev/null || true)"
@@ -130,26 +109,21 @@ gate_touch_heartbeat() { # <armed-dir>
   return 0
 }
 
-# --- verdict ----------------------------------------------------------------
-# verdict は「無い状態」ではなく「在るファイル」で表す。ACTIVE を消すだけだと、次のセッションの
-# `status` は「not armed」と答え、一度も掛けなかったセッションと区別できない。
-#
-# 1 行 1 フィールド。hook が作業ファイルに使うのと同じ `sed -n Np` で読む。
-#   1 時刻   2 理由   3 チェック ID   4 試行回数   5 終了コード   6 エージェント   7 コマンド   8 以降 出力
+# 終わったことをファイルで残す。ACTIVE を消すだけだと、一度も掛けなかった場合と区別できない。
+# 1 行 1 フィールド: 1 時刻 2 理由 3 チェック ID 4 試行回数 5 終了コード 6 エージェント 7 コマンド 8 以降 出力
 gate_write_verdict() { # <dir> <reason> <check> <attempts> <exit> <agent> <command> [output]
   local d="$1" tmp="$1/VERDICT.tmp.$$"
   {
     date -u +%Y-%m-%dT%H:%M:%SZ
     printf '%s\n%s\n%s\n%s\n%s\n' "${2:--}" "${3:--}" "${4:-0}" "${5:--}" "${6:--}"
-    # 1 行に潰す。各フィールドは行番号で引くので、改行を含むコマンドが出力の末尾を記録の途中へ押し込む。
+    # 各フィールドは行番号で引くので、改行を含むコマンドは 1 行に潰す。
     printf '%s' "${7:--}" | tr '\n' ' '
     printf '\n%s\n' "${8:-}"
   } > "$tmp" 2>/dev/null && mv -f "$tmp" "$d/VERDICT" 2>/dev/null || rm -f "$tmp" 2>/dev/null
   return 0
 }
 
-# trace.log の隣に置くが、切り詰めない。trace は 200 行で自動的に切り詰めるので、そこにしか無い
-# verdict は通常運用で消える。
+# trace.log は 200 行で切り詰めるので、残すべき verdict は切り詰めない別ファイルに書く。
 gate_log_verdict() { # <root> <reason> <detail>
   printf '%s\t%s\t%s\t%s\n' \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${1:--}" "${2:--}" "${3:-}" \
@@ -157,8 +131,7 @@ gate_log_verdict() { # <root> <reason> <detail>
   return 0
 }
 
-# アイドルの番兵を回収する。ACTIVE は消してゲートを無効にする。ROOT と VERDICT は残し、`status` が
-# 誰のゲートで、なぜ終わったかを答えられるようにする。回収したルートを出力する。
+# ゲートを無効にし、回収したルートを出力する。`status` が持ち主と理由を答えられるよう ROOT と VERDICT は残す。
 gate_expire() { # <armed-dir> <idle-seconds>
   local d="$1" idle="${2:-0}" root ttl
   root="$(cat "$d/ROOT" 2>/dev/null || true)"
@@ -174,25 +147,20 @@ gate_expire() { # <armed-dir> <idle-seconds>
 }
 # <<< dotagents:gate-shared
 
-# リポジトリの絶対ルート。リポジトリでなければそのディレクトリ自身。
+# リポジトリでなければ、そのディレクトリ自身を返す。
 repo_root() {
   local d="${1:-$PWD}"
   [[ -d "$d" ]] || die "ディレクトリではない: $d"
   git -C "$d" rev-parse --show-toplevel 2>/dev/null || (cd "$d" && pwd)
 }
 
-# 人が ~/.claude/.dotagents-gate を読むための名前。どこでもパースしない。
-# ブランチ名は入れない。worktree がゲートを継ぐので、`repo-main` が別ブランチの worktree の
-# ゲートを持つと、ラベルが嘘をつく。
+# 人が読むためのラベルで、どこでもパースしない。worktree がゲートを継ぐので、ブランチ名は入れない。
 slug_for() {
   printf '%s' "$(basename "$1")" | tr -cs 'A-Za-z0-9._-' '-' | cut -c1-80
 }
 
-# このリポジトリの指定マーカーを持つディレクトリ。中に書かれたルートで探し、見つからなければ
-# 共有の git ディレクトリで探す（worktree がメインのチェックアウトのゲートを見つけられるように）。
-#
-# ACTIVE は「掛かっているか」、ROOT は「誰のものだったか」に答え、ROOT は回収後も残る。
-# `status` が期限切れのゲートと一度も掛けなかったセッションを見分けられるのはこのため。
+# 書かれたルートで探し、無ければ共有の git ディレクトリで探す（worktree がメインのゲートを継ぐため）。
+# ROOT は回収後も残り、期限切れのゲートと一度も掛けなかった場合を区別できる。
 find_marked() { # <marker-filename> <root>
   local marker="$1" root="$2" f armed common armed_common auto=""
   common="$(gate_common_dir "$root")"
@@ -200,13 +168,13 @@ find_marked() { # <marker-filename> <root>
   for f in "$GATE_DIR"/*/"$marker"; do
     armed="$(cat "$f" 2>/dev/null)"
     [[ -n "$armed" ]] || continue
-    # 自動のゲートは 1 つの作業ツリーだけのもの。継がせず、手動のゲートがあればそちらを優先する。
+    # 自動のゲートは worktree に継がせず、手動があればそちらを優先する。
     if [[ -e "$(dirname "$f")/AUTO" ]]; then
       [[ "$armed" == "$root" ]] && auto="$(dirname "$f")"
       continue
     fi
     [[ "$armed" == "$root" ]] && { dirname "$f"; return 0; }
-    # 記録されたパスがまだ解決できる時だけ。リポジトリが移動していたら、上の文字列一致しか主張できない。
+    # リポジトリが移動していたら、上の文字列一致だけで判断する。
     if [[ -n "$common" && -d "$armed" ]]; then
       armed_common="$(gate_common_dir "$armed")"
       [[ -n "$armed_common" && "$armed_common" == "$common" ]] && { dirname "$f"; return 0; }
@@ -219,15 +187,12 @@ find_marked() { # <marker-filename> <root>
 find_armed() { find_marked ACTIVE "$1"; }
 find_ended() { find_marked ROOT   "$1"; }
 
-# ゲートのアイドル時間を、人向けに時間単位で。
 idle_hours() { # <armed-dir>
   local s; s="$(gate_idle_seconds "$1")"
   [[ -n "$s" ]] || { printf 'unknown'; return; }
   printf '%sh' $(( s / 3600 ))
 }
 
-# このリポジトリのプロファイルはあるか。無いまま掛けると、「armed」と答えたうえで毎ターン黙って
-# 通すゲートになる。守られていると思い込む状態で、docs/decisions.md が防ぎたいもの。
 profile_directory() {
   if [[ -n "${DOTAGENTS_PROFILES:-}" ]]; then printf '%s\n' "$DOTAGENTS_PROFILES"; return; fi
   local local_dir
@@ -280,8 +245,7 @@ warn_if_no_profile() {
   fi
 }
 
-# 前の誰かが残した verdict を示し、ゲートがまた止められるよう脇へ退ける。あれば 0 を返し、
-# 呼び出し側はそれを合図に試行回数をリセットする。
+# ゲートがまた止められるよう、前の verdict を脇へ退けて示す。0 を返したら、呼び出し側が試行回数をリセットする。
 report_prior_verdict() { # <dir holding VERDICT>
   local d="$1"
   [[ -f "$d/VERDICT" ]] || return 1
@@ -297,7 +261,7 @@ report_prior_verdict() { # <dir holding VERDICT>
   return 0
 }
 
-# wt/main の中身は旧版が両方のツリーから書けた。原本を残し、現在の判定とは別に示す。
+# 旧版の wt/main には複数の作業ツリーの記録が混ざりうるので、現在の判定とは分けて示す。
 legacy_unverified_dir() {
   [[ -n "$1" && -d "$1/wt/main" ]] && printf '%s' "$1/wt/main"
 }
@@ -309,8 +273,8 @@ report_legacy_unverified() {
   fi
 }
 
-# 編集したセッションのために掛ける。手動との違いは 3 つ: 作業ツリーとセッションに限る、緑になれば hook が
-# 外す、エージェントが実行できないチェックでは止めない。最後の 2 つは hook が AUTO を見て決める。
+# 手動と違い、作業ツリーとセッションに限る。緑になれば外れることと、エージェントが実行できないチェックで
+# 止めないことは、hook が AUTO を見て決める。
 cmd_arm_auto() { # <session> [dir]
   local session="$1" root dir state base n=0 profile
   root="$(repo_root "${2:-}")"
@@ -319,7 +283,7 @@ cmd_arm_auto() { # <session> [dir]
     gate_touch_heartbeat "$dir"        # 編集中に、別のリポジトリのターン終了が期限切れにしないように
     grep -qxF -- "$session" "$dir/AUTO" && return 0
     printf '%s\n' "$session" >> "$dir/AUTO"
-    # 前のセッションが諦めたままだと、この先ずっと止まらない。同じセッションでは数え直さない（終われなくなる）。
+    # 前のセッションが諦めた記録は数え直す。同じセッションで数え直すと終われなくなる。
     state="$(state_dir_for "$dir" "$root")"
     report_prior_verdict "$state" >/dev/null && printf '{}\n' > "$state/attempts.json"
     return 0
@@ -340,7 +304,7 @@ cmd_arm_auto() { # <session> [dir]
   printf '%s' "$root" > "$dir/ROOT"
   gate_now > "$dir/ARMED_AT"
   gate_touch_heartbeat "$dir"
-  # 同じターンで commit まで進んでも、検査すべき変更が HEAD に隠れないようにする。
+  # 同じターンで commit しても、変更が HEAD に隠れないようにする。
   git -C "$root" rev-parse --verify --quiet HEAD > "$dir/BASE" || rm -f "$dir/BASE"
   # ACTIVE は最後。AUTO より先に見えると、手動のゲートとして全セッションを止める。
   printf '%s\n' "$session" >> "$dir/AUTO"
@@ -353,22 +317,19 @@ cmd_arm() {
   local root; root="$(repo_root "${1:-}")"
   local dir state
   if dir="$(find_armed "$root")"; then
-    # 掛かっている（いま居る worktree のメインのチェックアウトが掛けた場合も含む）。何もリセット
-    # しないが、この作業ツリーのカウンタの置き場は用意する。
+    # メインのチェックアウトから継いだ場合もここに来るので、この作業ツリーのカウンタの置き場を用意する。
     state="$(state_dir_for "$dir" "$root")"
     mkdir -p "$state" 2>/dev/null || true
     gate_trace "gate.sh" "$root" "arm を要求されたが既に掛かっている"
     echo "already armed: $dir"
     [[ -e "$dir/AUTO" ]] && { rm -f "$dir/AUTO"; echo "  自動のゲートを手動に切り替えた。/da-verify が外すまで掛かり続ける"; }
     report_legacy_unverified "$dir"
-    # 再度の arm は、新しいセッションが /da-verify 経由で必ず通る唯一の経路。前のセッションの
-    # verdict はここで示し、試行回数もここでやり直す。でないと諦めたゲートは何度掛け直しても止めない。
+    # 諦めたゲートが再び止められるよう、前の verdict を示して試行回数をやり直す。
     report_prior_verdict "$state" && printf '{}\n' > "$state/attempts.json"
     warn_if_no_profile "$root"
     return 0
   fi
-  # slug はただのラベルなので、basename が同じ 2 つのリポジトリが同じディレクトリを欲しがりうる。
-  # 番兵のあるディレクトリへ書くと、他のリポジトリのゲートを乗っ取る。
+  # basename が同じ別のリポジトリのゲートを乗っ取らないよう、空いている名前を探す。
   local base n=0
   base="$GATE_DIR/$(slug_for "$root")"
   if ! dir="$(find_ended "$root")" || [[ -f "$dir/ACTIVE" ]]; then
@@ -382,8 +343,7 @@ cmd_arm() {
   mkdir -p "$dir" || die "$dir を作れなかった"
   rm -f "$dir/AUTO" "$dir/BASE"
   printf '%s' "$root" > "$dir/ACTIVE" || die "番兵を書き込めなかった"
-  # ROOT は同じ中身で、消さない。`status` と `gc` が、掛かっていないゲートについて素の
-  # 「not armed」以上のことを答えられるのはこれがあるから。
+  # ROOT は回収後も残し、`status` が前のゲートの持ち主を答えられるようにする。
   if [[ ! -s "$dir/ROOT" || ! -d "$dir/wt/main" ]]; then
     printf '%s' "$root" > "$dir/ROOT"
   fi
@@ -399,8 +359,7 @@ cmd_arm() {
   echo "  $(basename "$root") のゲートのチェックが失敗している間、ターンは終わらない"
   echo "  このリポジトリの worktree も継ぐ。試行回数は worktree ごと"
   echo "  ここでターンが終わらないまま $(( $(gate_ttl_seconds) / 3600 ))h 経つと自動で回収する"
-  # verdict の待ち場所は 2 つ。アイドルで回収されたなら番兵の隣、諦めたならこのツリーのカウンタの隣。
-  # 掛け直す人にとってはどちらも同じ意味。
+  # 前の verdict は、期限切れなら番兵の隣、諦めたなら作業ツリーのカウンタの隣にある。
   report_prior_verdict "$dir"   || true
   report_prior_verdict "$state" || true
   warn_if_no_profile "$root"
@@ -413,7 +372,7 @@ cmd_disarm() {
     echo "not armed"
     return 0
   fi
-  # 現行の状態だけを消す。旧 main は、解除後に linked worktree が削除されても主作業ツリーから辿れるようにする。
+  # 旧 main の記録は消さない。linked worktree が削除されても辿れるよう、ROOT を主作業ツリーに書き換える。
   if [[ -d "$dir/wt/main" ]]; then
     local primary
     if IFS= read -r -d '' primary < <(git -C "$root" worktree list --porcelain -z) && [[ "$primary" == 'worktree '* ]]; then
@@ -442,8 +401,6 @@ cmd_disarm() {
   echo "disarmed: $dir"
 }
 
-# アイドルのゲートを、他のリポジトリのターン終了を待たずにいま回収する。ドライバーや CI 向け。
-# 何を回収したかを出す。何も言わない掃除は、何も見つからなかった掃除と区別できない。
 cmd_gc() {
   local f dir idle root ttl found=0
   ttl="$(gate_ttl_seconds)"
@@ -452,7 +409,7 @@ cmd_gc() {
     dir="$(dirname "$f")"
     idle="$(gate_idle_seconds "$dir")"
     if [[ -z "$idle" ]]; then
-      # heartbeat を持たない版が掛けたもの。古いとみなさず、時計をここから動かす。
+      # heartbeat が無ければ古いとみなさず、ここから数え始める。
       gate_touch_heartbeat "$dir"
       echo "clock started: $(cat "$f" 2>/dev/null)（いままで heartbeat の記録なし）"
       found=1
@@ -475,17 +432,16 @@ cmd_record() {
   local dir state
   dir="$(find_armed "$root")" || die "ゲートが掛かっておらず、記録する先が無い。
 先に 'gate.sh arm' を実行するか、/da-verify に任せること。"
-  # 委任の結果は 1 つの作業ツリーについての証拠なので、この作業ツリーに記録する。
+  # 委任の結果は、この作業ツリーだけの証拠。
   state="$(state_dir_for "$dir" "$root")"
   mkdir -p "$state" || die "$state を作れなかった"
-  # 1 行 1 JSON オブジェクトで追記する。hook はパースせず ID を grep する。
+  # hook は JSON として読まず、ID を grep する。
   printf '{"%s": "passed"}\n' "$check" >> "$state/delegated.json"
   gate_trace "gate.sh" "$root" "委任したチェックを記録した: $check"
   echo "recorded: $check"
 }
 
-# 唯一の機械向けの出力。上の文をパースするスクリプトは言い回しを変えた途端に壊れるので JSON にする。
-# エスケープを間違えないよう node で組む。`status` と同じく読み取りのみ。
+# 機械向けの出力。`status` と同じく読み取りだけ。
 cmd_status_json() {
   local root dir state ended
   root="$(repo_root "${1:-}")"
@@ -532,8 +488,7 @@ cmd_status() {
   local root; root="$(repo_root "${1:-}")"
   local dir state deleg attempts ended
   if ! dir="$(find_armed "$root")"; then
-    # 掛かっていない。ただし「not armed」だけでは、一度も掛けなかったのか、放置されたゲートが
-    # 回収されたのか区別できない。ここでは報告だけで回収しない。状態を読むことでゲートが開いてはならない。
+    # 一度も掛けなかった場合と回収された場合を分けて示す。状態を読むだけで、回収はしない。
     if ended="$(find_ended "$root")" && [[ -f "$ended/VERDICT" ]]; then
       echo "not armed  ($root)"
       echo "  ended    $(sed -n 2p "$ended/VERDICT" 2>/dev/null) at $(sed -n 1p "$ended/VERDICT" 2>/dev/null)"
@@ -559,8 +514,7 @@ cmd_status() {
   fi
   [[ "$(cat "$dir/ACTIVE" 2>/dev/null)" == "$root" ]] \
     || echo "  inherited from $(cat "$dir/ACTIVE" 2>/dev/null)"
-  # worktree 対応前の配置は記録を番兵の隣に置いていた。更新をまたいで委任の結果を失わないよう読む。
-  # 失えば人にもう一度頼むことになり、1 版前に自分で書いたファイルを読むより悪い。
+  # worktree 対応前の記録は番兵の隣にある。無視すると、委任したチェックを人にもう一度頼むことになる。
   deleg="$state/delegated.json"
   attempts="$state/attempts.json"
   if [[ "$(cat "$dir/ACTIVE" 2>/dev/null)" == "$root" ]]; then
@@ -577,21 +531,13 @@ cmd_status() {
   fi
 }
 
-# このリポジトリのゲートのチェックをいま実行する。hook のループを作り直さず、Stop hook を駆動する。
-# 「このリポジトリが何をどう検査するか」の実装を 1 つに保ち、ずれる 2 つ目のコピーを作らないため
-# （da-verify/SKILL.md が散文でループを書いていた頃、未追跡ファイルの扱いが hook とずれていた）。
-#
-# DOTAGENTS_GATE_DRY を付けると、hook はプロファイルを解決し、チェックを実行し、報告して、何も
-# 変えない。試行回数も verdict も heartbeat も触らず、番兵も要らない。自分の作業の確認は無料で
-# なければならない。でないと試行回数が、どれだけ確認したかに左右される。
+# チェックの実装を 1 つに保つため、Stop hook を dry で動かす。番兵は要らず、試行回数も verdict も変えない。
 cmd_verify() {
   local as_json=0
   [[ "${1:-}" == "--json" ]] && { as_json=1; shift; }
   local root; root="$(repo_root "${1:-}")"
 
-  # インストール済みではなく、このリポジトリのコピーを使う。インストール済みのほうは古いことがあり、
-  # その差は `setup.sh doctor` が報告する。インストール済みを優先すると、テスト中の機能より古い版を
-  # `verify` が黙って動かす。
+  # インストール済みのコピーは古いことがあるので、このリポジトリの hook を使う。
   local hook; hook="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/hooks/dotagents-verify-gate.sh"
   [[ -f "$hook" ]] || die "このスクリプトの隣に hooks/dotagents-verify-gate.sh が見つからない"
 
@@ -602,8 +548,6 @@ cmd_verify() {
   # shellcheck disable=SC2064
   trap "rm -f '$out' '$err' '$report'" EXIT
 
-  # DOTAGENTS_GATE_REPORT は、hook に実行内容の機械向けの記録を求める。設定するのは `verify` だけ
-  # なので、ターン終了時の実行はバイト単位で変わらない。
   printf '{"cwd":"%s","hook_event_name":"Stop"}' "$root" \
     | DOTAGENTS_GATE_DRY=1 DOTAGENTS_GATE_REPORT="$report" bash "$hook" >"$out" 2>"$err" || rc=$?
 
@@ -643,8 +587,7 @@ cmd_verify() {
   return "$rc"
 }
 
-# 行番号ではなくパターンで拾う。行番号で拾うと、ヘッダーにサブコマンドを足した時に範囲から押し出され、
-# `gate.sh -h` が黙ってそれを載せなくなる。
+# 冒頭の `#   gate.sh ` で始まる行を usage として出す。行番号で拾うと、追記した時に漏れる。
 usage() { grep -E '^#   gate\.sh ' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 [[ $# -gt 0 ]] || usage 1

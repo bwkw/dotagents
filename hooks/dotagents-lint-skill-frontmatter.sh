@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # preToolUse hook。壊れた SKILL.md の frontmatter を書き込み前に捕まえる。
 #
-# `description` の無いスキルはメニューには出るが、自動では選ばれず、理由も出ない。
-# `disable-model-invocation` を付けたスキルは、他のスキルから黙って呼べなくなる。
-#
 # 3 つのエージェントで動く。返答の形が違う:
 #
 #   Claude Code  {"hookSpecificOutput": {"hookEventName": "PreToolUse",
@@ -162,13 +159,11 @@ process.stdin.on("end", () => {
 });
 NODE
 
-# 素の stdin ではなく明示的な記述子から読む。fd 0 が閉じていると、bash は次に作るパイプに fd 0 を渡し、
-# 読み手が自分の出力パイプで固まる。ハングしうるフックは無人実行を止めうる。
-# サブシェルで試すのは、コマンド無しの `exec` とリダイレクトがシェル全体に永続して、stderr まで黙らせるため。
+# fd 0 が閉じていると、読み手が自分の出力パイプで固まるので fd 3 から読む。サブシェルで試すのは、
+# コマンド無しの `exec` のリダイレクトがシェル全体に残るため。
 if ( exec 3<&0 ) 2>/dev/null; then exec 3<&0; else exec 3</dev/null; fi
 
-# クラッシュしたフックが通常の編集を塞いではならないので、想定外はすべて開く側に落とす。
-# 閉じる側に落ちなければならないゲートは dotagents-verify-gate.sh。
+# 検査の不具合で通常の編集を塞がないよう、想定外はすべて通す。
 node -e "$LINTER" <&3 2>/dev/null || true
 exec 3<&-
 exit 0
