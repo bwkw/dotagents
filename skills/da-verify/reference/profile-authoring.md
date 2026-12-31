@@ -2,7 +2,7 @@
 
 プロファイルは `/da-verify` と Stop ゲートに、*このリポジトリ*の確かめ方を教える。製品リポジトリではなく dotagents リポジトリに置き、製品リポジトリを変更しない。
 
-ファイル: `<dotagents>/profiles/<repo-name>.json`。スキーマ: `_schema.json`。`dotagents.json` から始める（リポジトリで実際に動く唯一のプロファイルなので、写すならこれ）。
+ファイル: `<dotagents>/profiles/<repo-name>.json`。スキーマ: `_schema.json`。`_example.node-pnpm.json` を写して始める。
 
 **プロファイルは gitignore される**。実在のリポジトリ・環境・ときには勤務先の内部規則を名指すので、書いたマシンに留める。追跡するのはスキーマと例だけ。
 

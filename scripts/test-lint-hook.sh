@@ -71,7 +71,6 @@ done
 # 検査だけで、止めるのは Stop ゲートの役目。
 for d in claude cursor codex; do
   probe_dmi da-pr  allow "$d"
-  probe_dmi da-skills-audit allow "$d"
   probe_dmi anything-else allow "$d"
 done
 
@@ -148,7 +147,7 @@ mk() { # name
       "disable-model-invocation: true" "metadata:" "  source: bwkw/dotagents" "---" "" \
       "## Preconditions" "| Condition | If unmet |" "|---|---|" "| x | stop |"; } > "$PROBE/$1/SKILL.md"
 }
-for n in da-verify x-review-backend x-review-frontend x-review-infra x-present da-pr da-skills-audit; do mk "$n"; done
+for n in da-verify x-review-backend x-review-frontend x-review-infra x-present da-pr; do mk "$n"; done
 
 # 照合の前に ANSI の色を落とす。記号と本文の間にリセットが入り、"✗ skills/x" がそのままでは当たらない。
 out="$("$LINTER" "$PROBE" 2>&1 | sed $'s/\033\\[[0-9;]*m//g')"
@@ -156,7 +155,7 @@ for n in da-verify x-review-backend x-review-frontend x-review-infra x-present; 
   grep -q "^✗ skills/$n:" <<<"$out" \
     && ok "リンターが '$n' をエラーにする" || bad "リンターが '$n' をエラーにしない"
 done
-for n in da-pr da-skills-audit; do
+for n in da-pr; do
   grep -q "^✗ skills/$n:" <<<"$out" \
     && bad "リンターが '$n' を誤ってエラーにする" || ok "リンターが '$n' を通す"
 done
@@ -177,19 +176,14 @@ mkui() { # name, 追加の frontmatter 行...
       "user-invocable: false" "$@" "metadata:" "  source: bwkw/dotagents" "---" "" \
       "## Preconditions" "| Condition | If unmet |" "|---|---|" "| x | stop |"; } > "$UIP/$n/SKILL.md"
 }
-# ループは層別の3本を CLI の入力で直に呼ぶ。x-present は ADR から名前で呼ぶ。
-for n in x-review-backend x-review-frontend x-review-infra x-present; do mkui "$n"; done
+# x-present は ADR から名前で呼ぶ。
+mkui x-present
 # 何からも呼ばれない。説明文の照合でしか届かない。
 mkui da-orphan
 # どの経路からも届かない。
 mkui da-doubly-hidden "disable-model-invocation: true"
 
 uiout="$("$LINTER" "$UIP" 2>&1 | sed $'s/\033\\[[0-9;]*m//g')"
-for n in x-review-backend x-review-frontend x-review-infra; do
-  grep -q "^✗ skills/$n:.*loop.sh" <<<"$uiout" \
-    && ok "ループから直接起動する $n を手動起動不可にすると拒否する" \
-    || bad "ループから $n へ届かなくてもリンターが通す"
-done
 grep -q "^✗ skills/x-present:.*user-invocable" <<<"$uiout" \
   && bad "内部の図生成を誤ってエラーにする" || ok "x-present はメニューから隠せる"
 grep -q "^✗ skills/da-orphan:.*これを呼ぶものが無い" <<<"$uiout" \

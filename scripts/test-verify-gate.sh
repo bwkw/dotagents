@@ -70,8 +70,10 @@ gate_dir_for() { # gate_dir_for <repo>
 }
 
 invoke_at() { # invoke_at <dir> [extra-json-fields]
-  printf '{"cwd":"%s"%s}' "$1" "${2:+,$2}" \
-    | DOTAGENTS_GATE_DIR="$GATE" DOTAGENTS_PROFILES="$PROFILES" bash "$HOOK" 2>"$TMP/stderr"
+  # パイプで渡さない。掛かっていない hook は stdin を読まずに終わるので、負荷が高いと printf の書き込み
+  # 失敗が pipefail で hook の終了コードに見える。
+  DOTAGENTS_GATE_DIR="$GATE" DOTAGENTS_PROFILES="$PROFILES" bash "$HOOK" 2>"$TMP/stderr" \
+    <<<"{\"cwd\":\"$1\"${2:+,$2}}"
   echo $?
 }
 

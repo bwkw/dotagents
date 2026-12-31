@@ -98,13 +98,13 @@ check "install は同梱のスキルを全部リンクする" \
 for catalog in "$FAKE/.agents/skills" "$FAKE/.claude/skills"; do
   menu=$(cd "$catalog" && ls -d da-* | LC_ALL=C sort | paste -sd ' ' -)
   check "目的別のメニューを配る（${catalog}）" \
-    "da-adr da-implement da-investigate da-plan da-pr da-review da-skills-audit da-verify" "$menu"
+    "da-adr da-implement da-investigate da-plan da-pr da-review da-verify" "$menu"
   if [[ -r "$catalog/x-present/SKILL.md" ]] && grep -Fq '`x-present`' "$catalog/da-adr/SKILL.md"; then
     ok "ADR から内部の資料生成を利用できる"
   else
     no "ADR から内部の資料生成に届かない"
   fi
-  for writer in da-adr da-implement da-investigate da-plan da-pr da-review da-skills-audit da-verify; do
+  for writer in da-adr da-implement da-investigate da-plan da-pr da-review da-verify; do
     if grep -Fq '`yomiyasu`' "$catalog/$writer/SKILL.md"; then
       ok "$writer の手順から yomiyasu の推敲に進める"
     else
@@ -159,12 +159,26 @@ hook_timeout() { # <event> <substring>
   ' "$FAKE/.claude/settings.json" "$1" "$2"
 }
 st="$(hook_timeout Stop dotagents-verify-gate)"
-[[ "$st" != "absent" ]] && (( st > 780 )) \
-  && ok "Stop hook の timeout はゲートの最悪値（600+180）を超える（${st} 秒）" \
-  || no "Stop hook の timeout が ${st} -- harness に殺されるとブロックしないので素通しになる"
+# 数字を直書きすると、プロファイルだけが変わった時に気づけない。既定の 300+120 も下限に含める。
+worst="$(node -e '
+  const fs = require("fs"), path = require("path"), d = process.argv[1];
+  const w = fs.readdirSync(d).filter((f) => f.endsWith(".json") && f !== "_schema.json").map((f) => {
+    const p = JSON.parse(fs.readFileSync(path.join(d, f), "utf8"));
+    return (p.timeout_total ?? 300) + Math.max(120, ...(p.checks ?? []).map((c) => c.timeout ?? 120));
+  });
+  console.log(Math.max(420, ...w));' "$REPO/profiles")"
+[[ "$st" != "absent" && "$worst" =~ ^[0-9]+$ && "$st" -gt "$worst" ]] \
+  && ok "Stop hook の timeout（${st} 秒）はどのプロファイルの最悪値（${worst} 秒）も超える" \
+  || no "Stop hook の timeout が ${st} 秒で、プロファイルの最悪値 ${worst} 秒以下 -- harness に殺されるとブロックしないので素通しになる"
+
 [[ "$(hook_timeout PreToolUse dotagents-lint-skill-frontmatter)" != "absent" ]] \
   && ok "lint hook も timeout を宣言している" \
   || no "lint hook に timeout が無い"
+
+[[ "$(hook_timeout PostToolUse dotagents-auto-arm)" != "absent" ]] \
+  && ok "編集後の自動 arm を timeout つきで配線する" || no "編集後の自動 arm が配線されていない"
+grep -q 'dotagents-auto-arm' "$FAKE/.cursor/hooks.json" \
+  && ok "Cursor にも編集後の自動 arm を配線する" || no "Cursor に編集後の自動 arm が無い"
 
 # Codex の hook は Claude Code と同じ形なので、同じ項目（timeout 込み）が ~/.codex/hooks.json に入る。
 codex_hook() { node -e 'const f=process.argv[1];try{const s=require(f);const h=(s.hooks?.[process.argv[2]]??[]).flatMap(m=>m.hooks??[]).find(h=>h.command.includes(process.argv[3]));console.log(h?`${h.timeout}`:"absent")}catch{console.log("absent")}' "$FAKE/.codex/hooks.json" "$1" "$2"; }

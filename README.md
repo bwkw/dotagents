@@ -2,63 +2,24 @@
 
 [![CI](https://github.com/bwkw/dotagents/actions/workflows/ci.yml/badge.svg)](https://github.com/bwkw/dotagents/actions/workflows/ci.yml) · [MIT ライセンス](LICENSE)
 
-dotagents は設計の相談や変更の検証、PR レビューに使う個人用の開発ツールです。スキルと hook をマシンに一度入れると、Claude Code・Cursor・Codex で使えます。検査コマンドはプロジェクトごとに dotagents に登録します。
+Claude Code・Cursor・Codex に、設計・実装・レビュー・検証の進め方を教える個人用のツールキットです。一度入れると、どのリポジトリでも同じ頼み方で使えます。作業するリポジトリにはファイルを足しません。
 
-## インストール
+- **短い依頼で、仕上げまで進みます。** 「二重送信を直して」と頼むと、再現テスト、修正、自分の差分のレビュー、画面での確認、検査まで続けます。
+- **「できました」を、検査で確かめます。** ファイルを編集したターンの終わりに、登録した検査が自動で走ります。失敗したら、終わる前に直させます。
+- **確かめていないことは「未確認」と書きます。**
 
-Git、Bash、Node.js 24 以上が必要です。[推奨する Node.js の版](.node-version)を使ってください。CI は macOS と Linux で実行しています。Windows での動作は未確認です。
+## 入れる
+
+Git、Bash、[Node.js 24 以上](.node-version)が必要です。macOS と Linux で確かめています。Windows は未確認です。
 
 ```bash
 git clone https://github.com/bwkw/dotagents ~/private/dotagents
 cd ~/private/dotagents
 ./scripts/setup.sh install --dry-run
 ./scripts/setup.sh install
-./scripts/setup.sh status
 ```
 
-`install` はスキルへのリンクを作り、セッション開始時・編集時・ターン終了時に動く hook をコピーします。Claude Code のテレメトリや組み込みスキルの設定を残すには、`install` に `--no-opinions` を付けます。更新で hook が変わったら `install` をもう一度実行してください。dotagents を外すには `./scripts/setup.sh uninstall` を使います。[自動実行される処理と設定](SECURITY.md)
-
-## 何をしたいかで選ぶ
-
-Claude Code・Cursor では `/da`、Codex では `$da` と入力すると一覧が出ます。たとえば、変更の検証は `/da-verify` または `$da-verify` です。
-
-| やりたいこと | 入口 | 受け取るもの |
-|---|---|---|
-| 動作や設計の経緯、障害の原因を調べたい | `da-investigate` | 実装・履歴・実測に基づく説明 |
-| 設計を固めたい、仕様や修正計画を書きたい | `da-plan` | 設計案とその理由。未決の点は対話で詰め、担当や処理の順番が案によって変わるときは図で見比べる |
-| 機能を作りたい、不具合を直したい、テストを追加したい | `da-implement` | 依頼した変更と、その動作を確かめた結果。不具合の修正には再現テストが付く |
-| 設計案や PR の問題を見つけたい | `da-review` | 設計なら問題が起きる条件や移行順の懸念。PR なら指摘の根拠と差分の該当箇所 |
-| 今の変更を出してよいか確かめたい | `da-verify` | 登録済みの検査結果と未確認の項目 |
-| 設計判断を ADR に残したい | `da-adr` | 決定・理由・見送った案の記録。既存の ADR は図にもできる |
-| PR 本文を書きたい、レビューを依頼したい | `da-pr` | 変更の要点と確認箇所を示す本文、または Greptile への依頼文 |
-| どのスキルを追加するか、整理するか決めたい | `da-skills-audit` | 用途の重複、スキル同士の依存関係、説明文の長さ |
-
-「二重送信を直して」と頼むと、`da-implement` が二重送信を再現するテストを書き、修正と一緒に残します。「二重送信を検出するテストだけ追加して」も同じ入口です。操作動画は「この機能を CS に説明するデモ動画を作って」と依頼できます。[形式検証の例と図](docs/verification.md#作業ツリーごとの試行回数を検査する) · [PR 本文の例](skills/da-pr/reference/pr-template.md) · [旧スキル名との対応](docs/superpowers/plans/2026-11-28-skill-architecture.md)
-
-## 自分のリポジトリで検証する
-
-まず、検証したいリポジトリで `da-verify` を呼びます。そのリポジトリ用の設定がまだなければ、[プロファイルの例](profiles/_example.node-pnpm.json)を参考に、Git リモートと普段の検査コマンドを dotagents の `profiles/<名前>.json` に登録してください。設定があるリポジトリで `da-verify` を呼ぶと、ターン終了時の検証ゲートが有効になり、登録した検査が走ります。[プロファイルの書き方](skills/da-verify/reference/profile-authoring.md)
-
-**Codex では初回に `/hooks` で hook を信頼してください。** 検査に失敗すると、Claude Code と Codex ではゲートがターンの終了を止められます。Cursor では作業を続けるようメッセージが届きます。導入状態の確認には `./scripts/setup.sh doctor` を使います。[ホストごとの挙動](docs/harness-facts.md)
-
-## 実装から PR までをループで回す
-
-変更したいリポジトリで、次のように依頼を一文で渡します。小さな変更はそのまま実装・検査・レビューに進み、大きな変更は先に人が設計を確認します。PR のマージは人の担当です。[認証・準備・実行手順](docs/loops.md#打つのは1つ)
-
-```bash
-~/private/dotagents/scripts/loop.sh "認証を OIDC に移行したい"
-```
-
-| 規模 | 変更の目安 | 人が参加する段階 |
-|---|---|---|
-| **XS** | 小さく、既知の範囲で完結する | PR とレビュー所見を読む |
-| **S** | 小規模で、一部に未確認事項がある | 検査・レビュー・修正の結果を台帳で読む |
-| **M** | 複数の層やリスクのある箇所に触れる | `/da-review` で設計を確認し、計画をコミットする |
-| **L** | 広い変更や後戻りが難しい判断を含む | `/da-plan` で設計を固め、`/da-review` で確認する |
-
-## 上流のスキル
-
-足りない上流スキルは `setup.sh doctor` で確認できます。次のコマンドは指定したスキルだけを追加します。
+続けて、組み合わせて使う上流のスキルを入れます。足りないものは `./scripts/setup.sh doctor` で分かります。
 
 ```bash
 npx skills@1.7.4 add obra/superpowers -g -a claude-code -a cursor \
@@ -66,23 +27,75 @@ npx skills@1.7.4 add obra/superpowers -g -a claude-code -a cursor \
   -s test-driven-development -s using-git-worktrees -s finishing-a-development-branch \
   -s verification-before-completion -s subagent-driven-development -s requesting-code-review
 npx skills@1.7.4 add mattpocock/skills -g -a claude-code -a cursor -s grilling -s research
-npx skills@1.7.4 add getsentry/skills -g -a claude-code -a cursor -s find-bugs -s skill-scanner
+npx skills@1.7.4 add getsentry/skills -g -a claude-code -a cursor -s find-bugs
 ```
 
-### 用途に応じて入れるもの
+日本語の推敲に使う `yomiyasu` と、必要な時だけ足すスキルは[外部スキルの一覧](docs/external-skills.md)にあります。
 
-| 用途 | スキル |
+- **Codex では、初回に `/hooks` で hook を信頼してください。** 信頼するまで検査は動きません。
+- 更新した後は `install` をもう一度実行します。hook はコピーなので、`git pull` だけでは変わりません。
+- テレメトリと組み込みスキルの設定を変えたくなければ `install --no-opinions`、外すなら `./scripts/setup.sh uninstall` です。
+- `install` が何を自動で動かすかは [SECURITY.md](SECURITY.md) にあります。
+
+## 頼む
+
+普段の言葉で頼めば、合うスキルが選ばれます。名前で呼ぶ時は、Claude Code と Cursor では `/da-review`、Codex では `$da-review` のように打ちます。
+
+| やりたいこと | スキル | 頼み方の例 |
+|---|---|---|
+| 動きや経緯、障害の原因を調べる | `da-investigate` | 「なぜこの条件で通知が飛ばないの？」 |
+| 設計を固める、仕様や計画を書く | `da-plan` | 「承認の差し戻しを設計したい。壁打ちして」 |
+| 作る、直す、テストを足す | `da-implement` | 「二重送信を直して、PR まで出して」 |
+| 設計や PR の問題を見つける | `da-review` | 「この PR をレビューして」 |
+| 出してよいか確かめる | `da-verify` | 「出してよいか確かめて」 |
+| 設計の判断を残す | `da-adr` | 「この決定を ADR にして」 |
+| PR の本文やレビュー依頼を書く | `da-pr` | 「PR の説明を書いて」 |
+
+操作の説明動画は「この機能を CS に説明する動画を作って」と頼めます。
+
+### `da-implement` が頼まれなくても進めること
+
+1. 登録と編集、画面と CSV のように、対になる場所をそろえる
+2. 自分の差分を `da-review` でレビューし、確かめた問題を直す
+3. 実 API につないだ画面を QA の観点で操作し、撮影する
+4. `da-verify` で検査する
+
+PR の作成、画像の添付、CI の確認は、「PR まで出して」と頼んだ時だけ行います。1 から 4 が終わるまで PR は作りません。サインインが要る画面では、パスワードの入力を頼みます。マージはしません。[仕上げの詳しい手順](skills/da-implement/reference/finish.md)
+
+## 自分のリポジトリの検査を登録する
+
+1. 検査したいリポジトリで「`da-verify` の設定を作って」と頼みます。Git リモートと普段の検査コマンドを入れた設定の案が返ります。自分で書くなら[例](profiles/_example.node-pnpm.json)を写します。[書き方](skills/da-verify/reference/profile-authoring.md)
+2. 案を **dotagents 側**の `~/private/dotagents/profiles/<名前>.json` に保存します。検査するリポジトリに置いても読まれません。
+3. `./scripts/gate.sh profile <リポジトリのパス>` を実行します。保存したファイルのパスが出れば登録できています。
+
+`profiles/` に足したファイルは Git の対象外なので、社内のコマンドを書いても公開されません。
+
+登録すると、ファイルを編集したターンの終わりに検査が走ります。質問だけのターンでは走りません。
+
+| | 自動 | `da-verify` を頼んだ時 |
+|---|---|---|
+| 対象 | 編集したセッションと作業ツリー | リポジトリの全セッションと全 worktree |
+| 検査が失敗した時 | 1 度止めて直させる。まだ失敗なら、そう伝えて終わり、次のターンの終わりにまた検査する。同じ検査が 3 回続けて失敗したら、止めるのをやめる | 同じ |
+| エージェントが実行できない検査 | 「未検証」と表示して終わる | 結果を伝えるまで終わらない |
+| 終わり方 | 全部通れば外れる | `da-verify` が外す |
+
+| 困った時 | すること |
 |---|---|
-| 設計・PR・レビュー・ADR・報告などの日本語を出す前に推敲する | [yomiyasu の導入と適用範囲](docs/external-skills.md#日本語の下書きを推敲する) |
-| 状態遷移を検査する、繰り返す失敗を防ぐ | `statechart`、`correct`（[pstack の採用記録](docs/pstack.md)） |
-| 設計を見直す、用語をそろえる | `improve-codebase-architecture`、`codebase-design`、`domain-modeling` |
-| 構成図・画面・試作品を作る | `archify`、`frontend-design`、`prototype` |
-| 振り返りを書く、手動作業を案内する | `retro`、`writing-for-agents`、`wizard` |
+| 掛かっているか知りたい | `./scripts/gate.sh status <リポジトリのパス>` |
+| 今回だけ止めたい | `./scripts/gate.sh disarm <リポジトリのパス>`。次に編集すると、また掛かる |
+| 検査が遅く、毎回は走らせたくない | プロファイルに `"auto_arm": false` を書く |
+| QA の手順書に沿って確かめてほしい | プロファイルの `qa_guide` に、手順書の `SKILL.md` の絶対パスを書く |
+| 動いていない気がする | `./scripts/setup.sh status` で hook を、`./scripts/gate.sh profile <リポジトリのパス>` で登録を確かめる。どちらも正常なら `~/.claude/.dotagents-gate/trace.log` に理由がある |
 
-[用途別の導入コマンド](docs/external-skills.md#用途別の導入コマンド)
+`Bash` でファイルを書き換えた時は、見落とすことがあります。Cursor ではターンの終わりを止められず、失敗を知らせるメッセージが次の依頼として送られます。「未検証」の表示も出ません。出す前には `da-verify` を頼んでください。[ホストごとの違い](docs/harness-facts.md)
 
-## 開発と設計の資料
+## 長い作業を人の手を離して回す
 
-- スキルを追加・変更するには、[開発手順](CONTRIBUTING.md)と[スキルのひな型](_template/SKILL.md)を使います。全検査は `./scripts/check.sh` で実行できます。
-- スキル、hook、サブエージェントの使い分けは[仕組みの選び方](docs/mechanisms.md)に、採用理由や過去の判断は[設計方針](docs/design.md)と[決定の記録](docs/decisions.md)にあります。
-- [開発を自動化した事例の比較](docs/evaluations/2026-11-28-software-factory.md)と[環境依存を減らした記録](docs/portability.md)には、参照した資料と実際に試した範囲を載せています。
+1 つのセッションで終わる作業は `da-implement` に頼みます。複数の作業を積んで、見ていない間に進めたい時は [takt](https://github.com/nrslib/takt/blob/main/docs/README.ja.md) が向いています。計画・実装・レビュー・修正の順番と停止条件を YAML で持ち、作業ごとに作業ツリーを分けます。
+
+takt は既定で Claude のスキルを読みません。`da-*` を使うには [`provider_options.claude.skills.enabled` を `true` にします](https://github.com/nrslib/takt/blob/main/docs/configuration.md#claude-skill-inheritance-skills)。dotagents と組み合わせた動作は、まだ確かめていません。
+
+## もっと知る
+
+- [設計と仕組みの選び方](docs/design.md) · [決定の記録](docs/decisions.md)
+- [変更する時の手順](CONTRIBUTING.md) · [スキルのひな型](_template/SKILL.md)
