@@ -582,6 +582,7 @@ cmd_verify() {
         ran: sane ? rep.ran : null,
         checked: sane ? rep.ran > 0 : null,
         skipped: sane ? (rep.skipped ?? []) : null,
+        passed: sane ? (rep.passed ?? []) : null,
       }, null, 2) + "\n");
     ' "$out" "$err" "$rc" "$root" "$report"
   else

@@ -330,7 +330,7 @@ block() {
 write_gate_report() {
   [[ -n "${DOTAGENTS_GATE_REPORT:-}" ]] || return 0
   node -e '
-    const [out, profile, ran, skipped, changed] = process.argv.slice(1);
+    const [out, profile, ran, skipped, changed, passed] = process.argv.slice(1);
     // "<id>:<reason>" の組。ID にコロンが入っても残るよう、最後のコロンで分ける。
     const skips = skipped.split(" ").filter(Boolean).map((s) => {
       const i = s.lastIndexOf(":");
@@ -342,9 +342,10 @@ write_gate_report() {
       ran: Number(ran),
       checked: Number(ran) > 0,
       skipped: skips,
+      passed: passed.split(" ").filter(Boolean),
     }));
   ' "$DOTAGENTS_GATE_REPORT" "${profile:-}" "${gate_ran:-0}" "${gate_skipped:-}" \
-    "$(printf '%s' "${changed_root:-}" | grep -c . || true)" 2>/dev/null || true
+    "$(printf '%s' "${changed_root:-}" | grep -c . || true)" "${gate_passed:-}" 2>/dev/null || true
 }
 
 # 自動のゲートを通すが、検証済みとは言えない時に使う。exit 0 の stdout は JSON だけが許される。
@@ -688,6 +689,7 @@ unrun=""
 # gate_skipped は "<id>:<reason>" の並び。飛ばしたチェックは必ず記録する。
 gate_ran=0
 gate_skipped=""
+gate_passed=""
 
 # 変更集合は 1 回だけ求める。2 回呼ぶと、間にツリーが動いた時に答えが食い違う。
 # 自動のゲートは掛けた時の HEAD を基点にし、途中の commit で変更が隠れないようにする。amend や rebase の後は
@@ -815,6 +817,7 @@ $out"
     { printf '%s\n%s\n%s\n' "$id" "$cmd" "$code"; printf '%s' "$out"; } > "$work.fail"
     break
   fi
+  gate_passed="${gate_passed:+$gate_passed }$id"
 done < "$work"
 
 if [[ -f "$work.fail" ]]; then

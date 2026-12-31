@@ -994,6 +994,18 @@ vj() { node -e '
   && ok "   ...解決したプロファイルを名指すので、文面を grep しなくて済む" \
   || no "   profile=$(vj profile)"
 
+# 失敗より前に通ったチェックも名指す。無いと、報告する側が終了コードを推定で書く。
+rm -rf "$GATE"
+write_profile <<'JSON'
+{ "match": { "remote": "example/scratch" },
+  "checks": [ { "id": "first", "cmd": "true", "gate": true, "agent_may_run": true },
+              { "id": "boom", "cmd": "false", "gate": true, "agent_may_run": true },
+              { "id": "later", "cmd": "true", "gate": true, "agent_may_run": true } ] }
+JSON
+verify --json "$REPO" >/dev/null
+[[ "$(vj passed)" == "first" ]] \
+  && ok "verify --json が、失敗の前に通ったチェックだけを passed に出す" || no "   passed=$(vj passed)、期待は first"
+
 # きれいな作業ツリーで、ゲートのチェックが {files} 対象だけ。チェックは飛ばされる。止めはしない
 # （本当に検査するものが無い）が、本物の pass と区別できなければならない。
 rm -rf "$GATE"
