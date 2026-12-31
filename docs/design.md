@@ -19,7 +19,7 @@ dotagents が何を解こうとしているか、変更をどこに置くか、�
 | 前提を疑う | 同じ前提に立つ直し方が 2 回失敗したら、前提を確かめてから次を直す |
 | 分からないことは分からないと書く | 事実、推測、未確認を分ける |
 
-多くは poteto さんの [noodle](https://github.com/poteto/noodle)・[brainmaxxing](https://github.com/poteto/brainmaxxing)・[pstack](https://github.com/cursor/plugins/tree/main/pstack) の原則と同じ考えで、同じ失敗への止まり方は [takt](https://github.com/nrslib/takt) のループ監視を参考にした。原則を 1 つずつスキルにはしない。原則の名前を増やすと、選ばれるべきスキルが選ばれにくくなるので、効く場所の手順に 1 文で書く。
+多くは poteto さんの [noodle](https://github.com/poteto/noodle)・[brainmaxxing](https://github.com/poteto/brainmaxxing)・[pstack](https://github.com/cursor/plugins/tree/main/pstack) の原則と同じ考えで、同じ失敗が続いた時に作業を止める方法は [takt](https://github.com/nrslib/takt) のループ監視を参考にした。原則を 1 つずつスキルにはしない。原則の名前を増やすと、選ばれるべきスキルが選ばれにくくなるので、効く場所の手順に 1 文で書く。
 
 ## 置き場所の境界
 

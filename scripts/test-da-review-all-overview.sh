@@ -41,7 +41,7 @@ require "$REFERENCE" "🔬" "除外したもの（選び方を後から検証で
 printf '✓ da-review はこのホストの入れ物で 1 枚の概要ページを求める\n'
 
 # fork に同じ PR 番号がある時も、下書きで確認したホスト・リポジトリ・head にだけ投稿する。
-COMMENTS="$REPO/skills/_shared/pr-comments.md"
+COMMENTS="$REPO/skills/_shared/review-comments.md"
 require "$COMMENTS" '--hostname "$HOST"' "指定した PR のホスト"
 require "$COMMENTS" 'repos/$REPO/pulls/$NUMBER/reviews' "指定した PR のリポジトリと番号"
 require "$COMMENTS" '"commit_id"' "下書きを確認した head"
@@ -50,7 +50,7 @@ require "$COMMENTS" 'commitOID' "GraphQL でも下書きと同じ head を使う
 require "$COMMENTS" 'fullDatabaseId' "投稿したレビューの REST 用 ID で着地を確認する"
 
 # 図の作成は同じ内部入口に届く。設計中の面談と画像生成はそれぞれ独立して利用できる。
-for caller in skills/da-plan/SKILL.md skills/da-pr/reference/body.md skills/da-review/reference/overview-artifact.md skills/_shared/report-format.md; do
+for caller in skills/da-plan/SKILL.md skills/da-pr/reference/body.md skills/da-review/reference/overview-artifact.md skills/_shared/review-report.md; do
   require "$REPO/$caller" 'x-present' "$caller から設計図の生成に到達"
 done
 require "$REPO/skills/x-present/SKILL.md" 'reference/architecture.md' "設計・構成図専用の手順"
@@ -99,7 +99,7 @@ for skill in da-review x-review-backend x-review-frontend x-review-infra; do
     echo "$skill から関連表の定義を開けません" >&2; exit 1;
   }
 done
-for guide in "$DIFF" "$REPO/skills/da-review/reference/"{fan-out,design-checklist}.md "$REPO"/skills/_shared/{review-process,business-event,report-format}.md; do
+for guide in "$DIFF" "$REPO/skills/da-review/reference/"{fan-out,design-checklist}.md "$REPO"/skills/_shared/{review-process,business-event,review-report}.md; do
   require "$guide" 'related-scope.md' "$guide から関連表の定義に到達"
 done
 for direction in 同じ操作の別の入口 同じ決まりの別の場所 データの行き先 同じ扱いを受ける別の対象 すでにあるもの 決めたこと; do
@@ -116,7 +116,7 @@ close_line="$(grep -n '^### 関連表を閉じる' "$DIFF" | cut -d: -f1 || true
     echo "関連表を層の前に作り、層の後に閉じる順になっていません" >&2; exit 1;
   }
 require "$REPO/skills/da-review/reference/fan-out.md" '業務の流れを見る役' "業務担当の役"
-require "$REPO/skills/_shared/finding-discipline.md" '例外 3' "差分が原因で差分の外に出る問題を残す例外"
+require "$REPO/skills/_shared/review-findings.md" '例外 3' "差分が原因で差分の外に出る問題を残す例外"
 printf '✓ 関連表を層の前に作り、全行の判定で閉じます\n'
 
 # あるべき形は関連表より先に、差分の実装から独立して書く。後に書くと、実装の説明になる。
@@ -156,7 +156,7 @@ for route in "$REPO"/skills/{da-review,da-plan,da-implement}/SKILL.md "$REPO"/sk
 done
 require "$REPO/skills/da-review/reference/design-checklist.md" '決まりの確かめ方' "設計レビューの骨格に結果の表がある"
 require "$REPO/skills/da-plan/reference/spec.md" '「決まりの確かめ方」の表を設計の節に残す' "仕様に結果の表が残る"
-require "$REPO/skills/_shared/report-format.md" '決まりの確かめ方' "必須項目に結果の表がある"
+require "$REPO/skills/_shared/review-report.md" '決まりの確かめ方' "必須項目に結果の表がある"
 # 許可が無いと、手順どおり「回避せず止まる」ので、証明も探索も実行されない。
 for skill in da-review da-plan; do
   for tool in node lean; do

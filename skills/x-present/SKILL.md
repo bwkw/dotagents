@@ -6,7 +6,7 @@ metadata:
   source: bwkw/dotagents
 ---
 
-# 設計の図と実操作の動画を作る
+# /x-present — 設計の図と実操作の動画を作る
 
 ## 実行条件
 

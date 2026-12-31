@@ -17,7 +17,7 @@
 | ファイル | 理由 |
 |---|---|
 | レビュー対象の計画・spec | 対象そのもの |
-| `${CLAUDE_SKILL_DIR}/reference/finding-discipline.md` | 姿勢と報告の規則。すべてのサブエージェントに渡す |
+| `${CLAUDE_SKILL_DIR}/reference/review-findings.md` | 姿勢と報告の規則。すべてのサブエージェントに渡す |
 | `${CLAUDE_SKILL_DIR}/reference/design-checklist.md` | レビューの観点と報告の骨格 |
 | `${CLAUDE_SKILL_DIR}/reference/spec-system.md` | どの成果物が対象か、リポジトリ自身の規則、validator、🧱 とタスク一覧の関係 |
 
@@ -25,10 +25,10 @@
 
 | ファイル | 読む条件 |
 |---|---|
-| `${CLAUDE_SKILL_DIR}/reference/verification.md` | 反証（Step 5）に入る時 |
+| `${CLAUDE_SKILL_DIR}/reference/review-verification.md` | 反証（Step 5）に入る時 |
 | `${CLAUDE_SKILL_DIR}/reference/silent-failure-patterns.md` | 計画がフォールバック・共有の既定値・不可逆な操作を持ち込む時 |
 | `${CLAUDE_SKILL_DIR}/reference/gaps-between-states.md` | 「使う条件」に当たる計画の時 |
-| `${CLAUDE_SKILL_DIR}/reference/report-format.md` | 報告を書く時。バケット分け（所見の区分）と見せ方 |
+| `${CLAUDE_SKILL_DIR}/reference/review-report.md` | 報告を書く時。バケット分け（所見の区分）と見せ方 |
 | `CLAUDE.md`、`AGENTS.md`、`.claude/rules/*` | リポジトリにあれば読む。プロジェクト自身の規約が基準になる |
 | 計画が名指しするコード | 高リスクの主張については必ず（Step 2） |
 
@@ -60,7 +60,7 @@
 
 `${CLAUDE_SKILL_DIR}/reference/design-checklist.md` を読み、順に進める。
 
-大きな計画では、観点グループごとにサブエージェントを並列に起動し、計画、Step 2 の所見、`finding-discipline.md` を渡す。小さな計画（数ファイルで不可逆なものが無い）は自分で直接進める。
+大きな計画では、観点グループごとにサブエージェントを並列に起動し、計画、Step 2 の所見、`review-findings.md` を渡す。小さな計画（数ファイルで不可逆なものが無い）は自分で直接進める。
 
 ### 守る決まりを確かめる
 
@@ -91,7 +91,7 @@
 
 ## Step 5. 自分の所見を反証する
 
-**必須。対象は 🚪 一方通行の判断と 🔴 の所見。** `${CLAUDE_SKILL_DIR}/reference/verification.md` の証拠の区別と未判定の扱い、⛔/🔴 に当てるレンズ（検証の観点）、処置の表をそのまま適用する。Step 1〜4 に関わっていない **`x-review-verifier`** にディスパッチする。
+**必須。対象は 🚪 一方通行の判断と 🔴 の所見。** `${CLAUDE_SKILL_DIR}/reference/review-verification.md` の証拠の区別と未判定の扱い、⛔/🔴 に当てるレンズ（検証の観点）、処置の表をそのまま適用する。Step 1〜4 に関わっていない **`x-review-verifier`** にディスパッチする。
 
 計画に書かれていないものはすべて欠けて見えるので、発見フェーズは欠落を過剰に報告する。次の 3 問で過剰な分を取り除く。
 
@@ -105,7 +105,7 @@
 
 計画の変更概要も `${CLAUDE_SKILL_DIR}/reference/overview-artifact.md` の問いで組み立てる。現行の挙動は対象版の実装、採用予定の仕組みは仕様の節を根拠にし、図表にも区別を残す。
 
-バケット分けと見せ方は `${CLAUDE_SKILL_DIR}/reference/report-format.md` に従い、「設計レビューでの置き換え」を適用する。骨格は `design-checklist.md` の「報告の骨格」のとおりに書く。次の 2 節は落とさない。
+バケット分けと見せ方は `${CLAUDE_SKILL_DIR}/reference/review-report.md` に従い、「設計レビューでの置き換え」を適用する。骨格は `design-checklist.md` の「報告の骨格」のとおりに書く。次の 2 節は落とさない。
 
 ```markdown
 ### 🚪 一方通行の判断（One-way doors）
