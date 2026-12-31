@@ -290,7 +290,11 @@ cmd_arm_auto() { # <session> [dir]
   fi
   profile="$(cmd_profile "$root")"
   [[ -n "$profile" ]] || return 0
-  node -e 'process.exit(require(process.argv[1]).auto_arm === false ? 1 : 0)' "$profile" 2>/dev/null || return 0
+  # 自動で走らせるチェックが無ければ掛けない。条件は Stop hook の auto_only と同じ。
+  node -e '
+    const checks = require(process.argv[1]).checks || [];
+    process.exit(checks.some((c) => c.gate && c.agent_may_run && c.auto === true) ? 0 : 1);
+  ' "$profile" 2>/dev/null || return 0
 
   base="$GATE_DIR/$(slug_for "$root")"; dir="$base"
   while [[ "$(cat "$dir/ROOT" 2>/dev/null || cat "$dir/ACTIVE" 2>/dev/null || printf '%s' "$root")" != "$root" ]]; do

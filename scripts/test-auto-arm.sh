@@ -28,10 +28,11 @@ commit() { git -C "$1" add -A; git -C "$1" -c user.email=t@t -c user.name=t comm
 commit "$REPO" init
 
 # チェックは「どのツリーで走ったか」を残す。走ったこと自体を観測するため。
-profile() { # <チェックの cmd> [gate:true の追加チェック] [先頭のキー]
+# 自動で走るのは "auto": true のチェックだけなので、既定のチェックに付けておく。
+profile() { # <チェックの cmd> [gate:true の追加チェック]
   cat > "$TMP/profiles/scratch.json" <<JSON
-{ "match": { "remote": "example/scratch" }, ${3:-}
-  "checks": [ { "id": "main", "cmd": "pwd >> '$TMP/ran'; $1", "gate": true, "agent_may_run": true }${2:+, $2} ] }
+{ "match": { "remote": "example/scratch" },
+  "checks": [ { "id": "main", "cmd": "pwd >> '$TMP/ran'; $1", "gate": true, "agent_may_run": true, "auto": true }${2:+, $2} ] }
 JSON
 }
 reset() { rm -rf "$DOTAGENTS_GATE_DIR" "$TMP/ran"; git -C "$REPO" checkout -q -- .; git -C "$REPO" clean -fdq; profile "${1:-true}"; }
@@ -119,22 +120,40 @@ bash "$GATE_SH" arm "$REPO" >/dev/null
 check "自動が先でも、worktree の別セッションに手動のゲートが効く" 2 "$(stop B "$TMP/wt")"
 git -C "$TMP/wt" checkout -q -- .
 
-# エージェントが実行できないチェックで、頼んでいないのに毎ターン止まってはならない。ただし黙らない。
-reset true
-profile true '{ "id": "typecheck", "cmd": "true", "gate": true, "agent_may_run": false, "delegate_reason": "8GB" }'
+# 毎ターン走らせるのは "auto": true のチェックだけ。{files} で絞っても遅いチェックはあるので、軽さは推測しない。
+heavy() { printf '{ "id": "%s", "cmd": "echo %s >> \u0027%s/heavy\u0027; %s", "gate": true, "agent_may_run": true%s }' "$1" "$1" "$TMP" "$2" "${3:-}"; }
+reset
+profile true "$(heavy whole false), $(heavy narrowed 'false {files}'), { \"id\": \"typecheck\", \"cmd\": \"true\", \"gate\": true, \"agent_may_run\": false, \"delegate_reason\": \"8GB\" }"
+rm -f "$TMP/heavy"
 edit A "$REPO/src/a.txt"
-check "自動では、委任のチェックを理由に止めない" 0 "$(stop A "$REPO")"
-node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).systemMessage;process.exit(/typecheck/.test(m)&&/未検証/.test(m)?0:1)' "$TMP/out" 2>/dev/null \
-  && ok "   未検証のチェック名を、JSON の systemMessage で利用者に伝える" || no "   未検証と伝えていない: $(cat "$TMP/out")"
+check "自動では、印の無いチェックと委任のチェックで止めない" 0 "$(stop A "$REPO")"
+check "   印のあるチェックは走る" 1 "$(ran)"
+[[ ! -e "$TMP/heavy" ]] && ok "   印の無いチェックは走らせない" || no "   走った: $(tr '\n' ' ' <"$TMP/heavy")"
+check "   毎ターン同じ表示を出さない" "" "$(cat "$TMP/out" "$TMP/err")"
+grep -q 'da-verify.*whole.*narrowed.*typecheck' "$DOTAGENTS_GATE_DIR/trace.log" && ok "   走らせなかったチェックを trace.log に残す" || no "   記録が無い: $(tail -1 "$DOTAGENTS_GATE_DIR/trace.log")"
+bash "$GATE_SH" verify "$REPO" >"$TMP/out" 2>&1
+grep -q whole "$TMP/heavy" 2>/dev/null && ok "   gate.sh verify は印の無いチェックも走らせる" || no "   verify が印の無いチェックを飛ばした"
+rm -f "$TMP/heavy"; bash "$GATE_SH" arm "$REPO" >/dev/null
+check "手動なら、印の無いチェックも走らせて止める" 2 "$(stop A "$REPO")"
+grep -q whole "$TMP/heavy" 2>/dev/null && ok "   止めたのは印の無いチェック" || no "   印の無いチェックが走っていない"
+
+reset
+profile true '{ "id": "typecheck", "cmd": "true", "gate": true, "agent_may_run": false, "delegate_reason": "8GB" }'
 bash "$GATE_SH" arm "$REPO" >/dev/null
 check "手動なら、委任のチェックは従来どおり止める" 2 "$(stop A "$REPO")"
 
-reset true
-profile true
+reset
+cat > "$TMP/profiles/scratch.json" <<JSON
+{ "match": { "remote": "example/scratch" }, "checks": [ $(heavy whole false) ] }
+JSON
+edit A "$REPO/src/a.txt"
+check "印のあるチェックが 1 つも無ければ、自動では掛けない" "not armed" "$(status)"
+
+reset false
 node -e 'const f=process.argv[1],p=JSON.parse(require("fs").readFileSync(f));p.checks[0].paths=["docs/**"];require("fs").writeFileSync(f,JSON.stringify(p))' "$TMP/profiles/scratch.json"
 edit A "$REPO/src/a.txt"
 check "自動では、受け持つチェックが無くても止めない" 0 "$(stop A "$REPO")"
-grep -q '未検証' "$TMP/out" && ok "   何も検査していないと伝える" || no "   検査していないことを黙っている"
+check "   表示も出さない" "" "$(cat "$TMP/out" "$TMP/err")"
 
 # 同じターンでコミットまで進むのが普段の流れ。HEAD 相対だと、検査すべき変更が消える。
 reset
@@ -155,13 +174,6 @@ edit A "$TMP/elsewhere/note.txt"
 check "リポジトリの外のファイルでは掛けない" 0 "$(stop A "$REPO")"
 edit A "$REPO/new dir/新しい.txt"
 check "空白や日本語を含む新規ファイルでも掛ける" 2 "$(stop A "$REPO")"
-
-reset false
-profile false "" '"auto_arm": false,'
-edit A "$REPO/src/a.txt"
-check "プロファイルの auto_arm: false で切れる" "not armed" "$(status)"
-bash "$GATE_SH" arm "$REPO" >/dev/null
-check "   手動なら掛かる" 2 "$(stop A "$REPO")"
 
 reset false
 rm "$TMP/profiles/scratch.json"
@@ -224,7 +236,7 @@ check "コミットした後に手動へ切り替えても、その変更を検�
 
 reset false
 edit A "$REPO/src/a.txt"
-dir="$(dirname "$(ls "$DOTAGENTS_GATE_DIR"/*/ACTIVE)")"
+for dir in "$DOTAGENTS_GATE_DIR"/*/; do :; done   # 掛かっていなくても、作業フォルダには書かない
 echo 1000 > "$dir/HEARTBEAT"
 edit B "$REPO/src/a.txt"
 [[ "$(cat "$dir/HEARTBEAT")" -gt 1000 ]] && ok "編集するたびに期限を延ばす" || no "編集中のゲートが期限切れになる"
