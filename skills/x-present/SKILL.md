@@ -6,7 +6,7 @@ metadata:
   source: bwkw/dotagents
 ---
 
-# 設計の図と実操作の動画を作る
+# /x-present — 設計の図と実操作の動画を作る
 
 ## 実行条件
 
@@ -17,7 +17,9 @@ metadata:
 
 ## 読むファイル
 
-常に、依頼で指定された元資料と出力先を確認する。静止画では `${CLAUDE_SKILL_DIR}/reference/visual.md` の完成見本と共通手順を確認し、次に該当する形式の手順を読む。`${CLAUDE_SKILL_DIR}` を展開しない環境では、この SKILL.md があるディレクトリを起点に解決する。
+常に、依頼で指定された元資料と出力先を確認する。静止画では `${CLAUDE_SKILL_DIR}/reference/visual.md` の完成見本と共通手順を確認し、次に該当する形式の手順を読む。
+
+`${CLAUDE_SKILL_DIR}` はこのスキルのディレクトリを指す。変数を展開しないホストでは、この SKILL.md の親ディレクトリから解決する。 <!-- dotagents:copy skill-dir -->
 
 | 求めるもの | この時だけ読む手順 | 完了の証拠 |
 |---|---|---|

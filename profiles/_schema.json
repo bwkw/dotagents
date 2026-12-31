@@ -31,7 +31,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["kind"],
-      "description": "このリポジトリが、コードより前に意図をどこに記録するか。リポジトリごとの事実で、実行時に読まれる置き場所がほかに無い。意図をどこにも記録しないリポジトリでは省略し、場所をでっち上げずに報告でそう書く。",
+      "description": "このリポジトリが、コードより前に意図をどこに記録するか。リポジトリごとの事実で、実行時に読まれる置き場所がほかに無い。意図をどこにも記録しないリポジトリでは kind を none にする。省略は「まだ決めていない」を表し、スキルは止まって聞く。",
       "properties": {
         "$comment": {},
         "kind": {
@@ -58,7 +58,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["kind"],
-      "description": "このリポジトリがアーキテクチャ決定記録（ADR）を置く場所と、独自の書き方のルール。spec_system が意図について持つのと同じ種類の事実を、判断について持つ。upstream の ADR スキルは置き場所をツリーから推測して docs/adr や docs/decisions に落ち、誰も読まないディレクトリに正しい形のファイルができる。ADR を持たないリポジトリでは省略し、ディレクトリを作らずにそう書く。",
+      "description": "このリポジトリがアーキテクチャ決定記録（ADR）を置く場所と、独自の書き方のルール。spec_system が意図について持つのと同じ種類の事実を、判断について持つ。upstream の ADR スキルは置き場所をツリーから推測して docs/adr や docs/decisions に落ち、誰も読まないディレクトリに正しい形のファイルができる。ADR を持たないリポジトリでは kind を none にする。省略は「まだ決めていない」を表し、スキルは止まって聞く。",
       "properties": {
         "$comment": {},
         "kind": {

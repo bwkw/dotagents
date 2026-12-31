@@ -279,6 +279,27 @@ bash "$SCOPE/scripts/verify-skills.sh" "$SCOPE/skills" >/dev/null 2>&1 \
   || ok "   ...実行も失敗する"
 
 echo
+echo "スキル本文: 題と節の順"
+mkdir -p "$SCOPE/skills/da-shape"
+shape_problems() { # <題> <節...> -- 報告された件数を返す
+  local title="$1"; shift
+  { printf '%s\n' "---" "name: da-shape" "description: Use when testing." "metadata:" "  source: bwkw/dotagents" "---" "" "$title"
+    printf '## %s\n\n本文\n' "$@"
+    printf '%s\n' '```markdown' '## 手順' '```'; } > "$SCOPE/skills/da-shape/SKILL.md"   # 囲みの中の見出しは数えない
+  # 引数なしで走らせる。$TMPDIR 由来の // が残ると、自作スキルの検査が対象外とみなす。
+  bash "$SCOPE/scripts/verify-skills.sh" 2>&1 | sed $'s/\033\\[[0-9;]*m//g' | grep -cE '^✗ skills/da-shape: .*(題|節)'
+}
+[[ "$(shape_problems '# /da-shape — 役割' 実行条件 読むファイル 手順 この層だけの姿勢 根拠の扱い 完了条件)" == 0 ]] \
+  && ok "そろった題と節は通る" || bad "そろった題と節を報告した"
+[[ "$(shape_problems '# 役割だけの題' 実行条件 読むファイル 完了条件)" == 1 ]] \
+  && ok "名前の無い題を報告する" || bad "名前の無い題を見落とした"
+[[ "$(shape_problems '# /da-shape — 役割' 読むファイル 実行条件 完了条件)" == 1 ]] \
+  && ok "節の順が違えば報告する" || bad "節の順の違いを見落とした"
+[[ "$(shape_problems '# /da-shape — 役割' 実行条件 読むファイル 根拠の扱いと完了条件)" == 1 ]] \
+  && ok "da-* に要る節が無ければ報告する" || bad "欠けた節を見落とした"
+rm -r "$SCOPE/skills/da-shape"
+
+echo
 echo "スキル本文: 認証情報の置き場所とシェルへのパイプ"
 
 # hook は検査だけなので、こうした本文は報告して allow する。どの SKILL.md にも効くので、本当に

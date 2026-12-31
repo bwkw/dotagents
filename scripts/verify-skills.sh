@@ -192,6 +192,27 @@ check_skill() {
       || err "$id" "frontmatter に 'metadata.source: bwkw/dotagents' が無い -- 自作はインストール済みのサードパーティのスキルと見分けられなければならない"
   fi
 
+  # 題と節の順。スキルごとに形が違うと、止まる条件や完了条件を探す場所が毎回変わる。知らない名前の節は間に置ける。
+  if [[ "$dir" == "$REPO/skills/"* ]]; then
+    local shape
+    while IFS= read -r shape; do
+      [[ -z "$shape" ]] || err "$id" "$shape"
+    done < <(node -e '
+      const [name, body] = process.argv.slice(1);
+      const order = ["実行条件", "ワークフロー上の位置", "読むファイル", "手順", "根拠の扱い", "出力", "完了条件", "次に"];
+      const lines = body.replace(/^```[\s\S]*?^```/gm, "").split("\n");
+      const title = lines.find((l) => l.startsWith("# ")) ?? "";
+      if (!title.startsWith(`# /${name} — `)) console.log(`題が「# /${name} — 役割」の形でない: ${title || "無し"}`);
+      const heads = lines.filter((l) => l.startsWith("## ")).map((l) => l.slice(3).trim());
+      const known = heads.filter((h) => order.includes(h));
+      const want = [...known].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      if (known.join() !== want.join()) console.log(`節の順が違う: ${known.join("、")} -- ${want.join("、")} の順にする`);
+      const need = name.startsWith("da-") ? ["実行条件", "読むファイル", "完了条件"] : [];
+      const missing = need.filter((h) => !heads.includes(h));
+      if (missing.length) console.log(`da-* に要る節が無い: ${missing.join("、")}`);
+    ' "$name" "$body")
+  fi
+
   # reference/ は指示に従って読まれる。リポジトリの外を指すリンクは、認証情報などを読ませうる。
   local link target
   while IFS= read -r link; do
@@ -372,12 +393,12 @@ else
   fi
 fi
 
-# Cursor は ${CLAUDE_SKILL_DIR} を解決できないので、レビューのコストを決める規則は本文に要る。両方の段があることを見る。
+# レビューのコストを決める規則。分担を決める da-review の本文と、層のスキルが従う手順の両方に、両方の段があることを見る。
 echo
 echo "レビューの実行形態（inline / fan-out）の規則が本文に書かれているか検査する"
 budget_missing=""
-for bs in x-review-backend x-review-frontend x-review-infra da-review; do
-  bf="$REPO/skills/$bs/SKILL.md"
+for bf in "$REPO/skills/_shared/review-process.md" "$REPO/skills/da-review/SKILL.md"; do
+  bs="${bf#"$REPO/skills/"}"
   [[ -f "$bf" ]] || { budget_missing="$budget_missing $bs(absent)"; continue; }
   bbody="$(awk 'NR==1&&$0=="---"{i=1;next} i&&$0=="---"{i=0;next} !i' "$bf")"
   grep -qiE 'inline, no subagents' <<<"$bbody" && grep -qiE 'fan-out' <<<"$bbody" \
@@ -388,20 +409,20 @@ drb="$(awk 'NR==1&&$0=="---"{i=1;next} i&&$0=="---"{i=0;next} !i' "$REPO/skills/
 grep -qE '1,000 行' <<<"$drb" && grep -qE 'x-review-verifier' <<<"$drb" \
   || budget_missing="$budget_missing da-review(閾値か反証役)"
 if [[ -n "$budget_missing" ]]; then
-  err "review-execution-rule" "レビューの実行形態の規則が次の本文に無い:$budget_missing -- Cursor は \${CLAUDE_SKILL_DIR} を解決できないので、reference/ にだけある規則はそこで効かない"
+  err "review-execution-rule" "レビューの実行形態の規則が次の本文に無い:$budget_missing -- 層のスキルが自分でサブエージェントを起動し、費用が膨らむ"
 else
-  printf '%s✓%s inline の段と fan-out の段が、レビューの本文 4 つすべてにある\n' "$c_green" "$c_off"
+  printf '%s✓%s inline の段と fan-out の段が、分担を決める本文と、層の手順の両方にある\n' "$c_green" "$c_off"
 fi
 
 # 3 観点で見る所見の上限は、規則と記録の両方にマーカーで書く。過去を記録する行にはマーカーを置かない。
 echo
 echo "3 観点の上限が規則と記録で一致しているか検査する"
 lens_caps="$(grep -rhoE 'dotagents:lens-cap [0-9]+' \
-  "$REPO/skills/_shared/verification.md" "$REPO/docs/decisions.md" 2>/dev/null | grep -oE '[0-9]+')"
+  "$REPO/skills/_shared/review-verification.md" "$REPO/docs/decisions.md" 2>/dev/null | grep -oE '[0-9]+')"
 lens_n="$(printf '%s\n' "$lens_caps" | grep -c .)"
 lens_uniq="$(printf '%s\n' "$lens_caps" | sort -u | grep -c .)"
 if (( lens_n < 2 )); then
-  err "lens-cap" "3 観点の上限に付いた 'dotagents:lens-cap <n>' マーカーが 2 つ未満 -- skills/_shared/verification.md（規則）と docs/decisions.md（記録）の両方に書く。でないと次の変更がまた記録されない"
+  err "lens-cap" "3 観点の上限に付いた 'dotagents:lens-cap <n>' マーカーが 2 つ未満 -- skills/_shared/review-verification.md（規則）と docs/decisions.md（記録）の両方に書く。でないと次の変更がまた記録されない"
 elif (( lens_uniq != 1 )); then
   err "lens-cap" "3 観点の上限が規則と記録で食い違う（$(printf '%s ' $lens_caps)）-- docs/decisions.md がスキルの実際にしないレビューを説明することになる"
 else
@@ -412,10 +433,10 @@ fi
 echo
 echo "反証パスが除外した所見を並べさせていないか検査する"
 # アンカーの文が無い時は、飛ばさずエラーにする。条件に使うと、言い換えただけで検査が黙って無効になる。
-vf="$REPO/skills/_shared/verification.md"
+vf="$REPO/skills/_shared/review-verification.md"
 if [[ -f "$vf" ]]; then
-  if ! grep -q '対象は `severity=critical` の所見だけ' "$vf"; then
-    err "verify-scope" "skills/_shared/verification.md が、この検査のアンカーの形で 6a の範囲を書かなくなった -- ファイルと一緒に検査も言い換える。でないとアンカーが見つからないことで検査が通る"
+  if ! grep -q '対象は `severity=critical` の所見と `irreversible=true` の所見だけ' "$vf"; then
+    err "verify-scope" "skills/_shared/review-verification.md が、この検査のアンカーの形で 6a の範囲を書かなくなった -- ファイルと一緒に検査も言い換える。でないとアンカーが見つからないことで検査が通る"
   else
     # 「重大度の順」は後ろの節にも出るので、6a の節だけを見る。
     sect="$(awk '/^## 6a\./{i=1} /^## 6b\./{i=0} i' "$vf")"
@@ -430,12 +451,12 @@ fi
 # 到達性を示せず低く置いた所見は、どこかで確定させる必要がある。6a は下げるだけ、6b は上げ下げの両方で確定させる。
 echo
 echo "暫定の重大度を確定させるパスがあるか検査する"
-vf="$REPO/skills/_shared/verification.md"
+vf="$REPO/skills/_shared/review-verification.md"
 if [[ -f "$vf" ]]; then
   sd_markers="$(grep -c 'dotagents:severity-direction' "$vf" || true)"
   if ! grep -q 'dotagents:severity-direction 6a-lowers-only' "$vf" \
     || ! grep -q 'dotagents:severity-direction 6b-settles' "$vf"; then
-    err "severity-direction" "skills/_shared/verification.md に 'dotagents:severity-direction' マーカーが足りない（${sd_markers} 個。6a-lowers-only と 6b-settles が要る）-- マーカーが検査そのもので、消すとどのパスが重大度を上げてよいかの守りが消える"
+    err "severity-direction" "skills/_shared/review-verification.md に 'dotagents:severity-direction' マーカーが足りない（${sd_markers} 個。6a-lowers-only と 6b-settles が要る）-- マーカーが検査そのもので、消すとどのパスが重大度を上げてよいかの守りが消える"
   else
     a6="$(awk '/^## 6a\./{i=1} /^## 6b\./{i=0} i' "$vf")"
     b6="$(awk '/^## 6b\./{i=1;print;next} /^## /{i=0} i' "$vf")"
@@ -456,11 +477,11 @@ fi
 # 発見フェーズが順位で捨てた所見は、どこにも数えられない。上限は、溢れを開示する報告側だけに置く。
 echo
 echo "発見フェーズに開示されない順位の上限が無いか検査する"
-fd="$REPO/skills/_shared/finding-discipline.md"
+fd="$REPO/skills/_shared/review-findings.md"
 if [[ -f "$fd" ]]; then
   # 上限の書き方は 1 つではないので、言い回しを並べる。
   if grep -qiE '(top|highest|first|best) [0-9]+ per cluster|cap [^.]{0,30} (at|to) [0-9]+ per cluster|[0-9]+ per cluster by severity|クラスタ(ごと|あたり)[^。]{0,20}(上位|最大|先頭) ?[0-9]+' "$fd"; then
-    err "find-rank-cap" "発見フェーズがまた順位で所見を絞っている -- 順位の上限が捨てたものは誰も数えない。report-format.md の出力予算を使えば、溢れは読み手に見える注記に畳まれる"
+    err "find-rank-cap" "発見フェーズがまた順位で所見を絞っている -- 順位の上限が捨てたものは誰も数えない。review-report.md の出力予算を使えば、溢れは読み手に見える注記に畳まれる"
   else
     printf '%s✓%s 発見フェーズは、どの枠にも数えられないものを捨てない\n' "$c_green" "$c_off"
   fi
@@ -497,10 +518,10 @@ else
   printf '%s✓%s spec システムの振り分けはスキル本文に書かれ、スキーマで宣言されている\n' "$c_green" "$c_off"
 fi
 
-# 同じ変更に 2 つの語彙ができないよう、3 つの写しの列を揃える。列はマーカーで宣言し、欠けていればエラーにする。
+# 同じ変更に 2 つの語彙ができないよう、レビューと PR の変更表の列を揃える。列はマーカーで宣言し、欠けていればエラーにする。
 echo
-echo "変更表が 3 つの写しすべてで同じ表か検査する"
-change_tbl_files="$REPO/skills/_shared/report-format.md $REPO/skills/_shared/review-process-brief.md $REPO/skills/da-pr/reference/pr-template.md"
+echo "変更表がレビューと PR で同じ表か検査する"
+change_tbl_files="$REPO/skills/_shared/review-report.md $REPO/skills/da-pr/reference/pr-template.md"
 change_cols=""; change_bad=""
 for ctf in $change_tbl_files; do
   [[ -f "$ctf" ]] || { change_bad="$change_bad $(basename "$ctf")(absent)"; continue; }
@@ -515,13 +536,13 @@ done
 uniq_cols="$(printf '%s' "$change_cols" | grep -c . )"
 distinct="$(printf '%s' "$change_cols" | sort -u | grep -c .)"
 if [[ -n "$change_bad" ]]; then
-  err "change-table" "変更表の 3 つの写しを比べられない:$change_bad -- 決定 15 は、1 つの変更について読み手が 2 つの語彙を突き合わせずに済むよう揃えた"
-elif (( uniq_cols != 3 )); then
-  err "change-table" "宣言された変更表は 3 つのはずが $uniq_cols 個 -- 写しの 1 つがマーカーを失い、印の無い写しは失敗せずにずれる"
+  err "change-table" "変更表の 2 つの写しを比べられない:$change_bad -- 決定 15 は、1 つの変更について読み手が 2 つの語彙を突き合わせずに済むよう揃えた"
+elif (( uniq_cols != 2 )); then
+  err "change-table" "宣言された変更表は 2 つのはずが $uniq_cols 個 -- 写しの 1 つがマーカーを失い、印の無い写しは失敗せずにずれる"
 elif (( distinct != 1 )); then
-  err "change-table" "3 つの変更表が違う列を宣言している:$(printf ' %s' $(printf '%s' "$change_cols" | sort -u | tr ' ' '_')) -- 1 か所だけ表を絞るのは、決定 15 が防ぐずれそのもの"
+  err "change-table" "2 つの変更表が違う列を宣言している:$(printf ' %s' $(printf '%s' "$change_cols" | sort -u | tr ' ' '_')) -- 1 か所だけ表を絞るのは、決定 15 が防ぐずれそのもの"
 else
-  printf '%s✓%s 変更表は 3 つの写しすべてで %s\n' "$c_green" "$c_off" "$(printf '%s' "$change_cols" | head -1)"
+  printf '%s✓%s 変更表はレビューと PR の両方で %s\n' "$c_green" "$c_off" "$(printf '%s' "$change_cols" | head -1)"
 fi
 
 # スキーマが argv を求めるなら、実行の仕方を教える指示も argv と id の制約を示すこと。
@@ -835,9 +856,9 @@ voice_path() {
     printf '%s\n' "$bad" | sed 's/^/      /'
     rc=1
   fi
-  # pr-comments.md が利用者にコピーを勧める例。
+  # review-comments.md が利用者にコピーを勧める例。
   if [[ ! -f "$REPO/profiles/_example.review-voice.md" ]]; then
-    err "voice-profile" "profiles/_example.review-voice.md が無い -- pr-comments.md は利用者にこれをコピーするよう言う"
+    err "voice-profile" "profiles/_example.review-voice.md が無い -- review-comments.md は利用者にこれをコピーするよう言う"
     rc=1
   fi
   return $rc
