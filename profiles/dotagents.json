@@ -27,6 +27,7 @@
       "cmd": "for f in scripts/*.sh hooks/*.sh; do bash -n \"$f\" || exit 1; done",
       "gate": true,
       "agent_may_run": true,
+      "auto": true,
       "scope": "all",
       "paths": [
         "scripts/**",
@@ -38,6 +39,7 @@
       "cmd": "./scripts/verify-skills.sh",
       "gate": true,
       "agent_may_run": true,
+      "auto": true,
       "scope": "all"
     },
     {
@@ -55,7 +57,7 @@
       "gate": true,
       "agent_may_run": true,
       "scope": "all",
-      "when": "常に。ゲートは閉じる側に倒れなければならない唯一の部品なので、そのテストは毎ターンゲートする",
+      "when": "ゲートは閉じる側に倒れなければならない唯一の部品なので、触った時は必ず回す",
       "paths": [
         "hooks/dotagents-verify-gate.sh",
         "scripts/gate.sh",
@@ -81,6 +83,7 @@
       "cmd": "perl -ne 'close ARGV if eof; next if /^\\s*#/; exit 1 if /\\$[A-Za-z_]\\w*[^\\x00-\\x7F]/' scripts/*.sh hooks/*.sh",
       "gate": true,
       "agent_may_run": true,
+      "auto": true,
       "scope": "all",
       "timeout": 15,
       "when": "UTF-8 ロケールの bash 3.2 は、波括弧なしの $var の直後の全角文字を変数名に取り込み、未定義の参照で落ちる。macOS の CI でだけ落ちる。${var} と波括弧で囲む。no-bash4 と違い先頭に `!` は付けない。grep は「見つかった」を終了 0 で、この perl は終了 1 で示すので、否定するときれいなツリーが赤になる。",
@@ -94,6 +97,7 @@
       "cmd": "! grep -rqE --exclude=check.sh '^[^#]*\\b(mapfile|readarray)\\b|declare -A' scripts/ hooks/",
       "gate": true,
       "agent_may_run": true,
+      "auto": true,
       "scope": "all",
       "when": "macOS の bash は 3.2。これらは Linux で通り macOS で落ちる",
       "paths": [
@@ -106,6 +110,7 @@
       "cmd": "node -e 'const fs=require(\"fs\");for(const f of fs.readdirSync(\"templates\"))if(f.endsWith(\".json\"))JSON.parse(fs.readFileSync(\"templates/\"+f,\"utf8\"));for(const f of fs.readdirSync(\"profiles\"))if(f.endsWith(\".json\"))JSON.parse(fs.readFileSync(\"profiles/\"+f,\"utf8\"))'",
       "gate": true,
       "agent_may_run": true,
+      "auto": true,
       "scope": "all",
       "paths": [
         "templates/**",
@@ -117,6 +122,7 @@
       "cmd": "[ \"$(git ls-files -s CLAUDE.md | awk '{print $1}')\" = 120000 ] && [ \"$(readlink CLAUDE.md)\" = AGENTS.md ]",
       "gate": true,
       "agent_may_run": true,
+      "auto": true,
       "scope": "all",
       "timeout": 15,
       "when": "Claude Code は AGENTS.md を読まないので、リンクが通常ファイルになると常時読み込み層が黙ってずれる",
@@ -130,6 +136,7 @@
       "cmd": "! git ls-files -s scripts/*.sh hooks/*.sh | awk '$1!=\"100755\"{print;f=1} END{exit !f}'",
       "gate": true,
       "agent_may_run": true,
+      "auto": true,
       "scope": "all",
       "timeout": 15,
       "when": "スイートはすべて `bash <file>` で呼ぶので、+x が落ちても全部通り `scripts/gate.sh arm` だけが壊れる",

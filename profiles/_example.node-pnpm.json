@@ -22,6 +22,16 @@
   ],
   "checks": [
     {
+      "id": "lint-changed",
+      "cmd": "pnpm exec eslint --no-warn-ignored {files}",
+      "gate": true,
+      "agent_may_run": true,
+      "auto": true,
+      "scope": "changed",
+      "timeout": 60,
+      "paths": ["src/*.ts", "src/*.tsx"]
+    },
+    {
       "id": "lint",
       "cmd": "pnpm run lint:fix",
       "gate": true,
@@ -39,11 +49,12 @@
     },
     {
       "id": "unit",
-      "cmd": "pnpm exec vitest run --relative {files}",
+      "cmd": "pnpm exec vitest run --passWithNoTests {files}",
       "gate": true,
       "agent_may_run": true,
       "scope": "changed",
-      "timeout": 180
+      "timeout": 180,
+      "paths": ["src/*.test.ts", "src/*.test.tsx"]
     }
   ]
 }

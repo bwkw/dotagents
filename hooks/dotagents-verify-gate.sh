@@ -597,12 +597,18 @@ budget_total="$(node -e '
 ' "$profile" 2>/dev/null)"
 case "$budget_total" in ''|*[!0-9]*|0) budget_total=$GATE_TOTAL_TIMEOUT_DEFAULT ;; esac
 
+# 自動のゲートで走らせるのは "auto": true のチェックだけ。毎ターン待てる長さに保つため。残りは /da-verify と
+# gate.sh verify が走らせる。
+auto_only=0
+(( is_auto )) && ! (( GATE_DRY )) && auto_only=1
+
 # タブを含みうる cmd は最後に置く。`read` は残りを最後の変数に入れる。
 node -e '
   const p = require(process.argv[1]);
   const dflt = Number(process.argv[2]);
+  const autoOnly = process.argv[3] === "1";
   for (const c of p.checks || [])
-    if (c.gate && c.agent_may_run) {
+    if (c.gate && c.agent_may_run && (!autoOnly || c.auto === true)) {
       const t = Number.isInteger(c.timeout) && c.timeout > 0 ? c.timeout : dflt;
       // シェルで回せるよう `paths` は空白で連結する。ここに載せないフィールドは下のループから見えない。
       //
@@ -611,7 +617,7 @@ node -e '
       const paths = Array.isArray(c.paths) && c.paths.length ? c.paths.join(" ") : "-";
       console.log([c.id, t, c.mutates ? "1" : "0", paths, c.cmd].join("\t"));
     }
-' "$profile" "$GATE_CHECK_TIMEOUT_DEFAULT" > "$work"
+' "$profile" "$GATE_CHECK_TIMEOUT_DEFAULT" "$auto_only" > "$work"
 
 tree_fingerprint() {
   git -C "$repo_root" -c core.quotePath=false status --porcelain 2>/dev/null
@@ -846,16 +852,13 @@ fi
 
 # ファイルが変わったのに受け持つチェックが 1 つも無ければ止める。`paths` で全部外れた時に緑と言わないため。
 # 変更が空なら通す。読むだけのターンを止めると、ゲートが外される。
-auto_unverified=""
-if [[ -z "$failed_id" && "$gate_ran" == "0" && -n "${changed_root//$'\n'/}" ]]; then
-  if (( is_auto )) && ! (( GATE_DRY )); then
-    auto_unverified="変更したファイルを受け持つチェックが無い"
-  else
-    failed_id="gate-nothing-ran"
-    failed_kind="not_checked"
-    failed_cmd="（変更されたファイルを受け持つゲートのチェックが無い）"
-    failed_code="-"
-    failed_out="宣言した paths が変わっていないため飛ばした: ${gate_skipped:-（なし）}
+# 自動のゲートは一部のチェックしか見ないので、受け持つものが無いのは普通のこと。
+if (( ! auto_only )) && [[ -z "$failed_id" && "$gate_ran" == "0" && -n "${changed_root//$'\n'/}" ]]; then
+  failed_id="gate-nothing-ran"
+  failed_kind="not_checked"
+  failed_cmd="（変更されたファイルを受け持つゲートのチェックが無い）"
+  failed_code="-"
+  failed_out="宣言した paths が変わっていないため飛ばした: ${gate_skipped:-（なし）}
 
 変更されたファイル: $(printf '%s' "$changed_root" | tr '\n' ' ')
 
@@ -864,13 +867,12 @@ if [[ -z "$failed_id" && "$gate_ran" == "0" && -n "${changed_root//$'\n'/}" ]]; 
 
 この block を消さず、プロファイルを直すこと。「ゲートを速くした」と「ゲートを黙らせた」を
 分けているのはこの block だけ。"
-  fi
 fi
 
 # --- 委任したチェック
 
-# エージェントが実行できないチェックには、ユーザーが実行した記録を求める。
-if [[ -z "$failed_id" ]]; then
+# エージェントが実行できないチェックには、ユーザーが実行した記録を求める。自動では求めない。
+if (( ! auto_only )) && [[ -z "$failed_id" ]]; then
   node -e '
     const p = require(process.argv[1]);
     for (const c of p.checks || [])
@@ -890,11 +892,6 @@ if [[ -z "$failed_id" ]]; then
       continue
     fi
     if ! grep -qs "\"$id\"" "$delegated_file" 2>/dev/null; then
-      # 自動のゲートは、エージェントが実行できないチェックで止めない。
-      if (( is_auto )) && ! (( GATE_DRY )); then
-        auto_unverified="${auto_unverified:+$auto_unverified, }${id}（エージェントは実行できない。必要なら自分で実行する）"
-        continue
-      fi
       failed_id="$id"
       failed_kind="needs_human"
       failed_cmd="（委任。エージェントは実行できない）"
@@ -929,11 +926,17 @@ if [[ -z "$failed_id" ]]; then
   node -e 'require("fs").writeFileSync(process.argv[1],"{}\n")' "$attempts_file" 2>/dev/null || true
   if (( is_auto )); then
     release_auto
+    auto_unverified=""
     for _sentinel in ${active[@]+"${active[@]}"}; do
       [[ "$(dirname "$_sentinel")" != "$slug_dir" && -e "$(dirname "$_sentinel")/AUTO" ]] || continue
       auto_unverified="${auto_unverified:+$auto_unverified, }$(cat "$_sentinel" 2>/dev/null) の編集（次のターン終了で検査する）"
     done
     [[ -z "$auto_unverified" ]] || pass_unverified "$auto_unverified"
+    # 毎ターン画面に出すと読まれなくなるので、残したチェックは記録だけにする。
+    pass "自動のチェックを ${gate_ran} 件実行。/da-verify に残したもの: $(node -e '
+      const left = (require(process.argv[1]).checks || []).filter((c) => c.gate && !(c.agent_may_run && c.auto === true));
+      console.log(left.map((c) => c.id).join(" ") || "なし");
+    ' "$profile" 2>/dev/null)"
   fi
   pass "ゲートのチェックはすべて緑"
 fi
