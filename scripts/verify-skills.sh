@@ -168,7 +168,7 @@ check_skill() {
   local DMI_GATE="da-verify"                                                  # dotagents:dmi-gate
   local DMI_DISPATCH="x-review-backend x-review-frontend x-review-infra x-present" # dotagents:dmi-dispatch
   if has_frontmatter_key "$skill" disable-model-invocation; then
-    # `gate.sh arm` を実行するのは /da-verify だけ。自動呼び出しが無いと Stop ゲートが arm されず毎ターン素通りする。
+    # 手動の `gate.sh arm` を実行するのは /da-verify だけ。自動呼び出しが無いと、委任のチェックを頼まずに終われる。
     if [[ " $DMI_GATE " == *" $name "* ]]; then
       err "$id" "'disable-model-invocation' を付けてはならない -- 'gate.sh arm' を実行するのはこれだけで、付けると Stop ゲートが arm されず毎ターン素通りする（開いたまま失敗する）"
     elif [[ "$name" == "x-present" && " $DMI_DISPATCH " == *" $name "* ]]; then

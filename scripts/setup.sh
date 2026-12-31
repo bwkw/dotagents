@@ -577,7 +577,7 @@ cmd_status() {
   local file who
   for who in "Claude:.claude/settings.json" "Cursor:.cursor/hooks.json" "Codex:.codex/hooks.json"; do
     file="$HOME/${who#*:}"
-    for n in "dotagents-japanese-writing:日本語の推敲" "dotagents-verify-gate:Stop ゲート" "dotagents-lint-skill-frontmatter:frontmatter lint"; do
+    for n in "dotagents-japanese-writing:日本語の推敲" "dotagents-verify-gate:Stop ゲート" "dotagents-auto-arm:編集時の自動 arm" "dotagents-lint-skill-frontmatter:frontmatter lint"; do
       if grep -qs "${n%%:*}" "$file"; then ok "${who%%:*} の${n#*:}"; else warn "${who%%:*} の${n#*:}  未配線"; fi
     done
   done
@@ -671,8 +671,8 @@ cmd_doctor() {
   local f
   for f in "$REPO"/hooks/*.sh; do
     [[ -f "$f" ]] || continue
-    # セッション開始時の推敲指示は情報を渡すだけで、作業を止める役割を持たない。
-    [[ "$f" == "$REPO/hooks/dotagents-japanese-writing.sh" ]] && continue
+    # 推敲の指示は情報を渡すだけ、自動 arm はゲートを掛けるだけで、どちらも作業を止める役割を持たない。
+    case "$(basename "$f")" in dotagents-japanese-writing.sh|dotagents-auto-arm.sh) continue ;; esac
     grep -qE 'exit 2|permissionDecision|followup_message' "$f" \
       || { warn "$(basename "$f") にブロック経路が無い（'exit 2' も permissionDecision も無い）。何も止められない"; found=1; }
   done

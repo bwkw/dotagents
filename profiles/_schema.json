@@ -92,6 +92,10 @@
         }
       }
     },
+    "auto_arm": {
+      "type": "boolean",
+      "description": "コードを編集したセッションのターン終了時に、頼まれなくても検査するか。既定は true。検査が遅すぎて編集のたびに回せないリポジトリだけ false にする。false でも /da-verify の手動のゲートは掛かる。"
+    },
     "max_attempts": {
       "type": "integer",
       "minimum": 1,

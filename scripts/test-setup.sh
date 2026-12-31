@@ -166,6 +166,11 @@ st="$(hook_timeout Stop dotagents-verify-gate)"
   && ok "lint hook も timeout を宣言している" \
   || no "lint hook に timeout が無い"
 
+[[ "$(hook_timeout PostToolUse dotagents-auto-arm)" != "absent" ]] \
+  && ok "編集後の自動 arm を timeout つきで配線する" || no "編集後の自動 arm が配線されていない"
+grep -q 'dotagents-auto-arm' "$FAKE/.cursor/hooks.json" \
+  && ok "Cursor にも編集後の自動 arm を配線する" || no "Cursor に編集後の自動 arm が無い"
+
 # Codex の hook は Claude Code と同じ形なので、同じ項目（timeout 込み）が ~/.codex/hooks.json に入る。
 codex_hook() { node -e 'const f=process.argv[1];try{const s=require(f);const h=(s.hooks?.[process.argv[2]]??[]).flatMap(m=>m.hooks??[]).find(h=>h.command.includes(process.argv[3]));console.log(h?`${h.timeout}`:"absent")}catch{console.log("absent")}' "$FAKE/.codex/hooks.json" "$1" "$2"; }
 [[ "$(codex_hook Stop dotagents-verify-gate)" == "$(hook_timeout Stop dotagents-verify-gate)" ]] \

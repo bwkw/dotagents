@@ -76,6 +76,20 @@
       ]
     },
     {
+      "id": "auto-arm-tests",
+      "cmd": "./scripts/test-auto-arm.sh",
+      "gate": true,
+      "agent_may_run": true,
+      "scope": "all",
+      "when": "編集したセッションと作業ツリーにだけゲートが掛かり、未検証のまま通す時は利用者に伝えること",
+      "paths": [
+        "hooks/dotagents-auto-arm.sh",
+        "hooks/dotagents-verify-gate.sh",
+        "scripts/gate.sh",
+        "scripts/test-auto-arm.sh"
+      ]
+    },
+    {
       "id": "verification-evidence-tests",
       "cmd": "./scripts/test-verification-evidence.sh",
       "gate": true,

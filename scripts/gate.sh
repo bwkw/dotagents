@@ -2,6 +2,7 @@
 # 検証ゲートを掛ける・外す。
 #
 #   gate.sh arm [dir]            このリポジトリのセッションを、チェックが通るまで止める
+#   gate.sh arm --auto <session> [dir]  編集したセッションにだけ掛ける。編集後の hook が呼ぶ
 #   gate.sh disarm [dir]         止めるのをやめる
 #   gate.sh record <check> [dir] 委任したチェックをユーザーが実行したと記録する
 #   gate.sh status [dir]         掛かっているか、アイドル時間、記録済みの内容
@@ -10,7 +11,7 @@
 #   gate.sh verify [--json] [dir] ターンを終えずに、このリポジトリのゲートのチェックをいま実行する
 #   gate.sh gc                   終わったセッションが掛けたまま残したゲートを回収する
 #
-# ゲートの hook は掛けられていなければ何もしない。呼ぶのはスキルだけでよい。
+# ゲートの hook は掛けられていなければ何もしない。掛けるのは /da-verify（手動）と、編集後の hook（自動）。
 #
 # 番兵ファイルには所属するリポジトリのルートを書き、hook はディレクトリ名ではなくその中身で照合する。
 # 双方が同じ規則で slug を導く設計だと、2 つの実装が永遠に一致し続ける必要があり、ずれると
@@ -168,7 +169,7 @@ gate_expire() { # <armed-dir> <idle-seconds>
 "アイドル $(( idle / 3600 ))h のため回収（ttl $(( ttl / 3600 ))h）。ゲートを掛けたセッションが、
 解除せずに終わった。この verdict は何も検査していない。ゲートが止めるのをやめたことだけを
 記録しており、作業が検証済みだとは言っていない。"
-  rm -f "$d/ACTIVE"
+  rm -f "$d/ACTIVE" "$d/AUTO" "$d/BASE"
   printf '%s' "$root"
 }
 # <<< dotagents:gate-shared
@@ -193,12 +194,17 @@ slug_for() {
 # ACTIVE は「掛かっているか」、ROOT は「誰のものだったか」に答え、ROOT は回収後も残る。
 # `status` が期限切れのゲートと一度も掛けなかったセッションを見分けられるのはこのため。
 find_marked() { # <marker-filename> <root>
-  local marker="$1" root="$2" f armed common armed_common
+  local marker="$1" root="$2" f armed common armed_common auto=""
   common="$(gate_common_dir "$root")"
   shopt -s nullglob
   for f in "$GATE_DIR"/*/"$marker"; do
     armed="$(cat "$f" 2>/dev/null)"
     [[ -n "$armed" ]] || continue
+    # 自動のゲートは 1 つの作業ツリーだけのもの。継がせず、手動のゲートがあればそちらを優先する。
+    if [[ -e "$(dirname "$f")/AUTO" ]]; then
+      [[ "$armed" == "$root" ]] && auto="$(dirname "$f")"
+      continue
+    fi
     [[ "$armed" == "$root" ]] && { dirname "$f"; return 0; }
     # 記録されたパスがまだ解決できる時だけ。リポジトリが移動していたら、上の文字列一致しか主張できない。
     if [[ -n "$common" && -d "$armed" ]]; then
@@ -206,6 +212,7 @@ find_marked() { # <marker-filename> <root>
       [[ -n "$armed_common" && "$armed_common" == "$common" ]] && { dirname "$f"; return 0; }
     fi
   done
+  [[ -n "$auto" ]] && { printf '%s\n' "$auto"; return 0; }
   return 1
 }
 
@@ -302,7 +309,47 @@ report_legacy_unverified() {
   fi
 }
 
+# 編集したセッションのために掛ける。手動との違いは 3 つ: 作業ツリーとセッションに限る、緑になれば hook が
+# 外す、エージェントが実行できないチェックでは止めない。最後の 2 つは hook が AUTO を見て決める。
+cmd_arm_auto() { # <session> [dir]
+  local session="$1" root dir state base n=0 profile
+  root="$(repo_root "${2:-}")"
+  if dir="$(find_armed "$root")"; then
+    [[ -e "$dir/AUTO" ]] || return 0   # 手動のゲートが既に見ている
+    gate_touch_heartbeat "$dir"        # 編集中に、別のリポジトリのターン終了が期限切れにしないように
+    grep -qxF -- "$session" "$dir/AUTO" && return 0
+    printf '%s\n' "$session" >> "$dir/AUTO"
+    # 前のセッションが諦めたままだと、この先ずっと止まらない。同じセッションでは数え直さない（終われなくなる）。
+    state="$(state_dir_for "$dir" "$root")"
+    report_prior_verdict "$state" >/dev/null && printf '{}\n' > "$state/attempts.json"
+    return 0
+  fi
+  profile="$(cmd_profile "$root")"
+  [[ -n "$profile" ]] || return 0
+  node -e 'process.exit(require(process.argv[1]).auto_arm === false ? 1 : 0)' "$profile" 2>/dev/null || return 0
+
+  base="$GATE_DIR/$(slug_for "$root")"; dir="$base"
+  while [[ "$(cat "$dir/ROOT" 2>/dev/null || cat "$dir/ACTIVE" 2>/dev/null || printf '%s' "$root")" != "$root" ]]; do
+    n=$((n+1)); dir="$base-$n"
+  done
+  state="$(state_dir_for "$dir" "$root")"
+  mkdir -p "$state" || die "$state を作れなかった"
+  report_prior_verdict "$dir" >/dev/null; report_prior_verdict "$state" >/dev/null
+  printf '{}\n' > "$state/attempts.json"
+  : > "$state/delegated.json"
+  printf '%s' "$root" > "$dir/ROOT"
+  gate_now > "$dir/ARMED_AT"
+  gate_touch_heartbeat "$dir"
+  # 同じターンで commit まで進んでも、検査すべき変更が HEAD に隠れないようにする。
+  git -C "$root" rev-parse --verify --quiet HEAD > "$dir/BASE" || rm -f "$dir/BASE"
+  # ACTIVE は最後。AUTO より先に見えると、手動のゲートとして全セッションを止める。
+  printf '%s\n' "$session" >> "$dir/AUTO"
+  printf '%s' "$root" > "$dir/ACTIVE" || die "番兵を書き込めなかった"
+  gate_trace "auto-arm" "$root" "編集を受けて自動で掛けた"
+}
+
 cmd_arm() {
+  if [[ "${1:-}" == "--auto" ]]; then cmd_arm_auto "${2:--}" "${3:-}"; return; fi
   local root; root="$(repo_root "${1:-}")"
   local dir state
   if dir="$(find_armed "$root")"; then
@@ -312,6 +359,7 @@ cmd_arm() {
     mkdir -p "$state" 2>/dev/null || true
     gate_trace "gate.sh" "$root" "arm を要求されたが既に掛かっている"
     echo "already armed: $dir"
+    [[ -e "$dir/AUTO" ]] && { rm -f "$dir/AUTO"; echo "  自動のゲートを手動に切り替えた。/da-verify が外すまで掛かり続ける"; }
     report_legacy_unverified "$dir"
     # 再度の arm は、新しいセッションが /da-verify 経由で必ず通る唯一の経路。前のセッションの
     # verdict はここで示し、試行回数もここでやり直す。でないと諦めたゲートは何度掛け直しても止めない。
@@ -332,6 +380,7 @@ cmd_arm() {
     done
   fi
   mkdir -p "$dir" || die "$dir を作れなかった"
+  rm -f "$dir/AUTO" "$dir/BASE"
   printf '%s' "$root" > "$dir/ACTIVE" || die "番兵を書き込めなかった"
   # ROOT は同じ中身で、消さない。`status` と `gc` が、掛かっていないゲートについて素の
   # 「not armed」以上のことを答えられるのはこれがあるから。
@@ -373,7 +422,7 @@ cmd_disarm() {
       cp "$dir/ACTIVE" "$dir/ROOT" || die "旧記録のリポジトリを保存できなかった"
     fi
   fi
-  rm -f "$dir/ACTIVE" "$dir/ARMED_AT" "$dir/HEARTBEAT" "$dir/VERDICT" "$dir/VERDICT.prev"
+  rm -f "$dir/ACTIVE" "$dir/AUTO" "$dir/BASE" "$dir/ARMED_AT" "$dir/HEARTBEAT" "$dir/VERDICT" "$dir/VERDICT.prev"
   if [[ -d "$dir/wt/main" ]]; then
     (
       shopt -s dotglob nullglob
@@ -464,6 +513,7 @@ cmd_status_json() {
     process.stdout.write(JSON.stringify({
       repo: root,
       armed: Boolean(dir),
+      auto: Boolean(dir) && fs.existsSync(dir + "/AUTO"),
       dir: dir || null,
       state_dir: state || null,
       legacy_unverified: legacy || null,
@@ -500,6 +550,7 @@ cmd_status() {
   state="$(state_dir_for "$dir" "$root")"
   report_legacy_unverified "$dir"
   echo "armed      $dir"
+  [[ -e "$dir/AUTO" ]] && echo "  mode     自動（この作業ツリーを編集したセッションだけ。緑になれば外れる）"
   echo "  repo     $root"
   echo "  idle     $(idle_hours "$dir")（$(( $(gate_ttl_seconds) / 3600 ))h を超えると回収）"
   if [[ -f "$dir/VERDICT" ]]; then
@@ -599,7 +650,7 @@ usage() { grep -E '^#   gate\.sh ' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; e
 [[ $# -gt 0 ]] || usage 1
 cmd="$1"; shift
 case "$cmd" in
-  arm)       cmd_arm    "${1:-}" ;;
+  arm)       cmd_arm    "$@" ;;
   disarm)    cmd_disarm "${1:-}" ;;
   record)    cmd_record "${1:-}" "${2:-}" ;;
   status)    cmd_status "${1:-}" "${2:-}" ;;

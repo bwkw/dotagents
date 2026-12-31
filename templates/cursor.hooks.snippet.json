@@ -18,6 +18,11 @@
         "command": "$HOME/.claude/hooks/dotagents-lint-skill-frontmatter.sh"
       }
     ],
+    "afterFileEdit": [
+      {
+        "command": "$HOME/.claude/hooks/dotagents-auto-arm.sh"
+      }
+    ],
     "stop": [
       {
         "command": "$HOME/.claude/hooks/dotagents-verify-gate.sh"

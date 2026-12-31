@@ -119,6 +119,7 @@ if (( ! FAST )); then
 
   step "worktree ごとに失敗回数を分離する" node scripts/test-worktree-isolation.mjs
   step "verify-gate の振る舞い"    ./scripts/test-verify-gate.sh
+  step "編集したセッションのゲートを自動で掛ける" ./scripts/test-auto-arm.sh
   step "検証の固定課題と故障注入" ./scripts/test-verification-evidence.sh
   step "lint-hook と lint の範囲" ./scripts/test-lint-hook.sh
   step "インストーラの振る舞い"      ./scripts/test-setup.sh

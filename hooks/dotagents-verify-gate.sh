@@ -4,7 +4,7 @@
 # エージェントは作業が「終わったように見えた」時点で止まる。実行できるチェックが無ければそれが唯一の
 # 合図になり、人間が検証ループの役を負う。
 #
-# 番兵で有効になる。スキルが次を作って掛けない限り何もしない。
+# 番兵で有効になる。/da-verify（手動）か編集後の hook（自動。隣に AUTO を置く）が次を作らない限り何もしない。
 #   ~/.claude/.dotagents-gate/<slug>/ACTIVE
 # 常時有効な Stop hook は、質問に答えるだけのセッションでも毎回テストを回して使い物にならず、
 # 結局外される。それは無いより悪い。
@@ -182,7 +182,7 @@ gate_expire() { # <armed-dir> <idle-seconds>
 "アイドル $(( idle / 3600 ))h のため回収（ttl $(( ttl / 3600 ))h）。ゲートを掛けたセッションが、
 解除せずに終わった。この verdict は何も検査していない。ゲートが止めるのをやめたことだけを
 記録しており、作業が検証済みだとは言っていない。"
-  rm -f "$d/ACTIVE"
+  rm -f "$d/ACTIVE" "$d/AUTO" "$d/BASE"
   printf '%s' "$root"
 }
 # <<< dotagents:gate-shared
@@ -299,6 +299,7 @@ _fields="$(printf '%s' "$payload" | node -e '
       p.stop_hook_active ? "1" : "0",
       sub,
       String(p.agent_type || "-"),
+      String(p.session_id || p.conversation_id || "-").replace(/\s/g, "_"),
     ].join("\n") + "\n");
   });
 ' 2>/dev/null)"
@@ -309,6 +310,7 @@ loop_count="$(sed -n 3p <<<"$_fields")"
 stop_active="$(sed -n 4p <<<"$_fields")"
 is_subagent="$(sed -n 5p <<<"$_fields")"
 agent_type="$(sed -n 6p <<<"$_fields")"
+session="$(sed -n 7p <<<"$_fields")"
 [[ "$is_subagent" == "1" ]] || is_subagent=0
 [[ -n "$agent_type" ]] || agent_type="-"
 
@@ -323,6 +325,18 @@ cwd_known=1
 if [[ "$cwd" == "-" || -z "$cwd" ]]; then
   cwd_known=0
   cwd="$PWD"
+fi
+
+# 自動のゲートは編集したセッションだけのもの。質問しただけのセッションを他人の編集で止めない。
+# セッションが分からない時は外さず、下の照合に任せる。
+all_active=("${active[@]+"${active[@]}"}")
+if [[ -n "$session" && "$session" != "-" ]]; then
+  active=()
+  for _sentinel in ${all_active[@]+"${all_active[@]}"}; do
+    _d="$(dirname "$_sentinel")"
+    [[ -e "$_d/AUTO" ]] && ! grep -qxF -- "$session" "$_d/AUTO" 2>/dev/null && continue
+    active+=("$_sentinel")
+  done
 fi
 
 # このエージェントの流儀で block を出し、終了する。
@@ -409,6 +423,24 @@ write_gate_report() {
     "$(printf '%s' "${changed_root:-}" | grep -c . || true)" 2>/dev/null || true
 }
 
+# 自動のゲートが通すが、検証済みとは言えない時に、利用者へ伝えて終える。exit 0 の stdout は JSON だけが
+# 許される。Cursor の stop には止めずに伝える手段が無いので、トレースにだけ残る。
+pass_unverified() {
+  trace "$agent" "$cwd" "passed（未検証）: $1"
+  if [[ "$agent" == "cursor" ]]; then printf '%s' '{}'; exit 0; fi
+  node -e 'process.stdout.write(JSON.stringify({ systemMessage: "[dotagents] 未検証: " + process.argv[1] }))' "$1"
+  exit 0
+}
+
+# 緑になったセッションの分だけ自動のゲートを外す。次に編集したターンで掛け直される。検査中に別のセッションが
+# 編集しているかもしれないので、残りがいる間は番兵を残す。ROOT と試行の記録も残す。
+release_auto() {
+  [[ -e "$slug_dir/AUTO" ]] || return 0   # 検査中に手動へ切り替わった
+  local rest; rest="$(grep -vxF -- "$session" "$slug_dir/AUTO" 2>/dev/null)"
+  if [[ -n "$rest" && "$session" != "-" ]]; then printf '%s\n' "$rest" > "$slug_dir/AUTO"; return; fi
+  rm -f "$slug_dir/ACTIVE" "$slug_dir/AUTO" "$slug_dir/BASE" "$slug_dir/ARMED_AT" "$slug_dir/HEARTBEAT"
+}
+
 # ターンを終わらせる。
 pass() {
   trace "$agent" "$cwd" "passed${1:+: $1}"
@@ -431,9 +463,15 @@ pass() {
 gate_repo_root="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || echo "$cwd")"
 gate_common="$(gate_common_dir "$cwd")"
 slug_dir=""
+_auto_dir=""
 for _sentinel in ${active[@]+"${active[@]}"}; do
   _armed="$(cat "$_sentinel" 2>/dev/null)"
   [[ -n "$_armed" ]] || continue
+  # 自動のゲートは他の worktree に継がせず、手動のゲートがあればそちらを優先する（gate.sh の find_marked と同じ）。
+  if [[ -e "$(dirname "$_sentinel")/AUTO" ]]; then
+    [[ "$_armed" == "$gate_repo_root" ]] && _auto_dir="$(dirname "$_sentinel")"
+    continue
+  fi
   if [[ "$_armed" == "$gate_repo_root" ]]; then
     slug_dir="$(dirname "$_sentinel")"
     break
@@ -448,6 +486,22 @@ for _sentinel in ${active[@]+"${active[@]}"}; do
     fi
   fi
 done
+
+[[ -n "$slug_dir" ]] || slug_dir="$_auto_dir"
+
+# 自動の番兵はこのセッションが編集した場所を示している。作業ディレクトリの外（別の worktree など）を
+# 編集した時と、Cursor のように作業ディレクトリが渡されない時は、そこを検査する。
+# 複数あれば 1 つずつ。緑になった分は外れ、次のターン終了で残りに進む。
+if [[ -z "$slug_dir" && "$session" != "-" ]]; then
+  for _sentinel in ${active[@]+"${active[@]}"}; do
+    [[ -e "$(dirname "$_sentinel")/AUTO" ]] || continue
+    slug_dir="$(dirname "$_sentinel")"
+    gate_repo_root="$(cat "$_sentinel" 2>/dev/null)"
+    cwd="$gate_repo_root"
+    trace "$agent" "$cwd" "このセッションが編集した番兵からリポジトリを決めた"
+    break
+  done
+fi
 
 # エージェントが作業ディレクトリを渡さず、何も一致しなかった。番兵が 1 つだけなら候補はそれしか
 # ないので、それを採って推定したことを記録する。Cursor でゲートが働くのはこのため。
@@ -480,7 +534,7 @@ fi
 # 期限切れにしてその結果で通すことはない。照合と Cursor の推定の後に置く。推定した唯一の番兵が
 # 古くても、強制するのが閉じる側の答えで、下の heartbeat 更新がそれを保つ。
 _ttl="$(gate_ttl_seconds)"
-for _sentinel in ${active[@]+"${active[@]}"}; do
+for _sentinel in ${all_active[@]+"${all_active[@]}"}; do
   _d="$(dirname "$_sentinel")"
   [[ -n "$slug_dir" && "$_d" == "$slug_dir" ]] && continue
   _idle="$(gate_idle_seconds "$_d")"
@@ -550,7 +604,11 @@ if [[ -n "$slug_dir" ]]; then
     delegated_file="$slug_dir/delegated.json"
   fi
 fi
+is_auto=0
+[[ -n "$slug_dir" && -e "$slug_dir/AUTO" ]] && is_auto=1
 if [[ -f "$verdict_file" ]]; then
+  (( is_auto )) && ! (( GATE_DRY )) \
+    && pass_unverified "$(sed -n 3p "$verdict_file" 2>/dev/null) を $(sed -n 4p "$verdict_file" 2>/dev/null) 回試して諦めたまま。詳細は $verdict_file"
   pass "以前 $(sed -n 3p "$verdict_file" 2>/dev/null) を $(sed -n 4p "$verdict_file" 2>/dev/null) 回試して諦めている。作業は検証されていない"
 fi
 
@@ -763,7 +821,13 @@ gate_skipped=""
 #
 # 基点は DOTAGENTS_GATE_DIFF_BASE があればそれ、無ければ HEAD。`scripts/loop.sh` はランディングの間
 # merge-base に固定する。途中で commit するので、HEAD 相対だと検証すべき作業そのものが隠れるため。
-gate_diff_base="${DOTAGENTS_GATE_DIFF_BASE:-HEAD}"
+# 自動で掛けた時の HEAD を基点にする。amend や rebase の後は共通の祖先まで戻す。余分なファイルを含んでも、
+# 編集を隠すよりよい。継いだ worktree には当てはまらないので、掛けたツリーだけで使う。
+gate_diff_base="${DOTAGENTS_GATE_DIFF_BASE:-}"
+if [[ -z "$gate_diff_base" && -s "$slug_dir/BASE" && "$(cat "$slug_dir/ACTIVE" 2>/dev/null)" == "$repo_root" ]]; then
+  gate_diff_base="$(git -C "$repo_root" merge-base "$(cat "$slug_dir/BASE")" HEAD 2>/dev/null)"
+fi
+gate_diff_base="${gate_diff_base:-HEAD}"
 git -C "$repo_root" rev-parse --verify --quiet "$gate_diff_base" >/dev/null 2>&1 || gate_diff_base=HEAD
 changed_root=""
 while IFS= read -r -d '' _f; do
@@ -955,12 +1019,16 @@ fi
 #   変更集合が空   -> 通す。Stop hook はコードを読むだけのターンでも毎回発火し、それを止めると
 #                     ゲートが外される。
 #   変更ありで 0 件 -> ここで止める。
+auto_unverified=""
 if [[ -z "$failed_id" && "$gate_ran" == "0" && -n "${changed_root//$'\n'/}" ]]; then
-  failed_id="gate-nothing-ran"
-  failed_kind="not_checked"
-  failed_cmd="（変更されたファイルを受け持つゲートのチェックが無い）"
-  failed_code="-"
-  failed_out="宣言した paths が変わっていないため飛ばした: ${gate_skipped:-（なし）}
+  if (( is_auto )) && ! (( GATE_DRY )); then
+    auto_unverified="変更したファイルを受け持つチェックが無い"
+  else
+    failed_id="gate-nothing-ran"
+    failed_kind="not_checked"
+    failed_cmd="（変更されたファイルを受け持つゲートのチェックが無い）"
+    failed_code="-"
+    failed_out="宣言した paths が変わっていないため飛ばした: ${gate_skipped:-（なし）}
 
 変更されたファイル: $(printf '%s' "$changed_root" | tr '\n' ' ')
 
@@ -969,6 +1037,7 @@ if [[ -z "$failed_id" && "$gate_ran" == "0" && -n "${changed_root//$'\n'/}" ]]; 
 
 この block を消さず、プロファイルを直すこと。「ゲートを速くした」と「ゲートを黙らせた」を
 分けているのはこの block だけ。"
+  fi
 fi
 
 # ---------------------------------------------------------------- 委任したチェック
@@ -998,6 +1067,11 @@ if [[ -z "$failed_id" ]]; then
       continue
     fi
     if ! grep -qs "\"$id\"" "$delegated_file" 2>/dev/null; then
+      # 頼まれずに掛けたゲートは、エージェントに実行できないチェックで止めない。未検証として伝える。
+      if (( is_auto )) && ! (( GATE_DRY )); then
+        auto_unverified="${auto_unverified:+$auto_unverified, }${id}（エージェントは実行できない。必要なら自分で実行する）"
+        continue
+      fi
       failed_id="$id"
       failed_kind="needs_human"
       failed_cmd="（委任。エージェントは実行できない）"
@@ -1034,6 +1108,14 @@ fi
 
 if [[ -z "$failed_id" ]]; then
   node -e 'require("fs").writeFileSync(process.argv[1],"{}\n")' "$attempts_file" 2>/dev/null || true
+  if (( is_auto )); then
+    release_auto
+    for _sentinel in ${active[@]+"${active[@]}"}; do
+      [[ "$(dirname "$_sentinel")" != "$slug_dir" && -e "$(dirname "$_sentinel")/AUTO" ]] || continue
+      auto_unverified="${auto_unverified:+$auto_unverified, }$(cat "$_sentinel" 2>/dev/null) の編集（次のターン終了で検査する）"
+    done
+    [[ -z "$auto_unverified" ]] || pass_unverified "$auto_unverified"
+  fi
   pass "ゲートのチェックはすべて緑"
 fi
 
