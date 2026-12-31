@@ -12,7 +12,7 @@ GATE_SH="$ROOT/scripts/gate.sh"
 TMP="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
 export DOTAGENTS_GATE_DIR="$TMP/gate" DOTAGENTS_PROFILES="$TMP/profiles"
-unset DOTAGENTS_GATE_DIFF_BASE DOTAGENTS_GATE_DRY
+unset DOTAGENTS_GATE_DRY
 
 pass=0; fail=0
 ok() { printf '✓ %s\n' "$1"; pass=$((pass+1)); }

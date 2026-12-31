@@ -3,7 +3,6 @@
 #
 #   scripts/check.sh          全部を実行
 #   scripts/check.sh --fast   振る舞いのスイートを飛ばす（構文と lint だけ）
-#   scripts/check.sh --ci <比較元 SHA>   PR テンプレートだけの差分ではループ検査を省く
 #
 # 検査器が複数あるのは、確かめる対象も落ちる理由も違うため。覚えるものを 1 つにするためにこれがある。
 
@@ -108,27 +107,17 @@ step "スキルの lint（不変条件、予算、エージェント、上書き
 step "da-review の概要出力の契約" ./scripts/test-da-review-all-overview.sh
 step "x-present が壊れたシナリオを撮影前に弾く" ./scripts/test-da-demo-video.sh
 step "x-present が壊れた定義と文字のあふれを弾く" ./scripts/test-da-adr-figure.sh
-# 意図して高速レーンに置く。静的な突き合わせでミリ秒で済み、守る対象はドキュメントだけの変更（振る舞いの
-# スイートを飛ばす変更そのもの）で編集される。
-step "停止理由: loop.sh と docs/loops.md が一致" ./scripts/verify-halt-docs.sh
 
 if (( ! FAST )); then
   # インストーラのスイートは刈り取りを試すため、このリポジトリ内でスキルを作って消す。そこで前後の
-  # ツリーを比べる。何か残すスイートは、次のループの反復でその残骸を commit させる。
+  # ツリーを比べる。何か残すスイートは、次の作業でその残骸を commit させる。
   tree_before="$(git status --porcelain 2>/dev/null)"
 
   step "worktree ごとに失敗回数を分離する" node scripts/test-worktree-isolation.mjs
   step "verify-gate の振る舞い"    ./scripts/test-verify-gate.sh
   step "編集したセッションのゲートを自動で掛ける" ./scripts/test-auto-arm.sh
-  step "検証の固定課題と故障注入" ./scripts/test-verification-evidence.sh
   step "lint-hook と lint の範囲" ./scripts/test-lint-hook.sh
   step "インストーラの振る舞い"      ./scripts/test-setup.sh
-  step "CI がループ検査を省く差分の判定" node scripts/test-ci-loop.mjs
-  if [[ "${1:-}" == "--ci" ]] && bash scripts/lib/pr-templates-only.sh "${2:-}"; then
-    echo "省略: ループ駆動の振る舞い（PR テンプレートのみ変更）"
-  else
-    step "ループ駆動の振る舞い"    ./scripts/test-loop.sh
-  fi
   step "人の入力を待たない" ./scripts/test-non-interactive.sh
 
   tree_clean() { [[ "$(git status --porcelain 2>/dev/null)" == "$tree_before" ]]; }

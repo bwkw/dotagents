@@ -98,13 +98,13 @@ check "install は同梱のスキルを全部リンクする" \
 for catalog in "$FAKE/.agents/skills" "$FAKE/.claude/skills"; do
   menu=$(cd "$catalog" && ls -d da-* | LC_ALL=C sort | paste -sd ' ' -)
   check "目的別のメニューを配る（${catalog}）" \
-    "da-adr da-implement da-investigate da-plan da-pr da-review da-skills-audit da-verify" "$menu"
+    "da-adr da-implement da-investigate da-plan da-pr da-review da-verify" "$menu"
   if [[ -r "$catalog/x-present/SKILL.md" ]] && grep -Fq '`x-present`' "$catalog/da-adr/SKILL.md"; then
     ok "ADR から内部の資料生成を利用できる"
   else
     no "ADR から内部の資料生成に届かない"
   fi
-  for writer in da-adr da-implement da-investigate da-plan da-pr da-review da-skills-audit da-verify; do
+  for writer in da-adr da-implement da-investigate da-plan da-pr da-review da-verify; do
     if grep -Fq '`yomiyasu`' "$catalog/$writer/SKILL.md"; then
       ok "$writer の手順から yomiyasu の推敲に進める"
     else

@@ -210,7 +210,7 @@ check_skill() {
 
   # --- 出どころ ------------------------------------------------------------------
   # グローバルに入れると、自作は 20 余りのサードパーティのスキルに混ざる。印が無いと、どれが自分の責任か
-  # （人が /skills を読む時も、da-skills-audit が削除を提案してよいか決める時も）答えられない。
+  # （人が /skills を読む時も、削除してよいか決める時も）答えられない。
   # このリポジトリのスキルだけに限る。インストール先に対して走らせると、全サードパーティが印なしと報告され、
   # 報告の大半が雑音になって読まれなくなる（finding-discipline.md が扱う失敗そのもの）。
   if [[ "$dir" == "$REPO/skills/"* ]]; then
@@ -303,8 +303,6 @@ check_skill() {
     if [[ "$ui" == "false" ]]; then
       if [[ " $DMI_DISPATCH " != *" $name "* ]]; then
         err "$id" "'user-invocable: false' を付けているが、これを呼ぶものが無い -- 呼び出し先一覧に足すか、フィールドを削除する"
-      elif [[ "$name" == x-review-* ]]; then
-        err "$id" "'user-invocable: false' は loop.sh の単一層への直行を塞ぐ -- CLI 入力から届くようこのフィールドを外す"
       fi
       has_frontmatter_key "$skill" disable-model-invocation \
         && err "$id" "'user-invocable: false' と 'disable-model-invocation' を両方付けている -- 前者は打つのを、後者はモデルを塞ぎ、スキルはどの経路からも届かない"
@@ -584,35 +582,6 @@ else
   printf '%s✓%s spec システムの振り分けはスキル本文に書かれ、スキーマで宣言されている\n' "$c_green" "$c_off"
 fi
 
-# --- tier の段は 2 か所に書くので、2 つの写しは同じスキルを名指すこと ---
-# README.md と docs/loops.md の両方が M/L の行を持ち、設計フェーズの欄は人が打つスキルを名指す。入口を 1 つリネームした
-# 瞬間にずれた（README は /da-plan、loops.md は /writing-plans のまま）。文章は意図して違う（片方は案内、片方は手引き）ので、
-# 違ってはならない部分、つまり名指すスキルの集合だけを比べる。
-echo
-echo "tier の段が両方の写しで同じスキルを名指しているか検査する"
-# 行の有無と中身は別の問い。混ぜると、両方で正当に「無し」になった段（XS と S はすでにそう）を行の欠落と報告する。
-# 欄の中のエスケープした \| は awk の列を黙ってずらすので、誤読せず大きく拒む。
-tier_line() { grep -m1 "^| \*\*$2\*\* |" "$1" 2>/dev/null; }
-tier_cell() { awk -F'|' '{print $4}' <<<"$1" | grep -oE '/[a-z][a-z0-9-]+' | sort -u | tr '\n' ' '; }
-tier_bad=""
-for tier in M L; do
-  l_readme="$(tier_line "$REPO/README.md" "$tier")"
-  l_loops="$(tier_line "$REPO/docs/loops.md" "$tier")"
-  [[ -n "$l_readme" ]] || { tier_bad="$tier_bad $tier(absent-in-README)"; continue; }
-  [[ -n "$l_loops"  ]] || { tier_bad="$tier_bad $tier(absent-in-loops)"; continue; }
-  case "$l_readme$l_loops" in
-    *'\|'*) tier_bad="$tier_bad $tier(escaped-pipe-in-cell)"; continue ;;
-  esac
-  r_readme="$(tier_cell "$l_readme")"
-  r_loops="$(tier_cell "$l_loops")"
-  [[ "$r_readme" == "$r_loops" ]] || tier_bad="$tier_bad $tier(README:${r_readme:-none}vs loops:${r_loops:-none})"
-done
-if [[ -n "$tier_bad" ]]; then
-  err "tier-ladder" "tier の設計フェーズが走らせるスキルについて README.md と docs/loops.md が食い違う:$tier_bad -- 片方が、もう片方の廃止したコマンドを打てと言っている"
-else
-  printf '%s✓%s M と L の tier は README と docs/loops.md で同じスキルを名指す\n' "$c_green" "$c_off"
-fi
-
 # --- 変更表は 3 か所に書くので、3 つは 1 つの表であること -------
 # 決定 15 は、レビュー報告の「変更内容」を da-pr の「変わること」に意図して揃えた。同じ変更に 2 つの語彙があると
 # 読み手が突き合わせる羽目になる。揃いは写しが一致する間だけ本物で、4 列を 3 列に絞った時、3 ファイル中 2 つだけ直しても
@@ -832,7 +801,7 @@ else
     fi
     # `superpowers:skill-name` と `/skill-name`。実際の 3 件に両方の形が出た。
     # `anthropic-skills:` は意図して追わない。プラグインの名前空間で、プラグインのスキルはインストール済み集合の
-    # ディレクトリではない（da-skills-audit が名指す anthropic-skills:skill-creator は届く）。
+    # ディレクトリではない（anthropic-skills:skill-creator は届く）。
     while read -r ref; do
       [[ -n "$ref" ]] || continue
       [[ "$ref" == "$from" ]] && continue                      # 自分自身を名指す

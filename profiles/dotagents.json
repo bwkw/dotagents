@@ -6,13 +6,13 @@
     "",
     "'bwkw/dotagents' ではなく '/dotagents' で照合し、フォークとクローン、両方の URL 形式（https://host/owner/dotagents.git と host:owner/dotagents）に追従する。所有者を固定するとフォークでプロファイルが解決されず、ゲートが黙って pass する。",
     "代償は承知の上: 名前が 'dotagents' で始まる無関係のリポジトリも一致し、コマンドが無いので大きな音で落ちる。黙って開くより、音を立てて間違える方がよい。",
-    "12 個の検査の `paths` は、どんな変更でもゲートが空にならないよう選んである。`skills-lint` と `da-review-all-overview-contract` には意図して付けない（skills/ とドキュメントを読むので、ドキュメントだけの変更でも何かが走る）。ゲート検査が全部辞退すると kind not_checked でブロックするので、空にできるプロファイルは最もよくある変更で止まる。"
+    "各検査の `paths` は、どんな変更でもゲートが空にならないよう選んである。`skills-lint` と `da-review-all-overview-contract` には意図して付けない（skills/ とドキュメントを読むので、ドキュメントだけの変更でも何かが走る）。ゲート検査が全部辞退すると kind not_checked でブロックするので、空にできるプロファイルは最もよくある変更で止まる。"
   ],
   "match": {
     "remote": "/dotagents"
   },
   "spec_system": {
-    "$comment": "docs/plans/ はこれではない。そこは 🧱 の landing 計画で、scripts/loop.sh が 'What gates it' の見出しで見つける。実装計画は writing-plans が作るもので、loop.sh:plan_files() はここを探す。",
+    "$comment": "writing-plans が計画を書く場所。",
     "kind": "plans",
     "root": "docs/superpowers/plans"
   },
@@ -41,26 +41,13 @@
       "scope": "all"
     },
     {
-      "id": "halt-docs",
-      "cmd": "./scripts/verify-halt-docs.sh",
-      "gate": true,
-      "agent_may_run": true,
-      "scope": "all",
-      "when": "docs/loops.md の停止理由の表と、loop.sh が実際に書く文字列は同じ集合であること。check.sh にもあるが、ゲートでも回さないと check.sh を打たない変更でずれが入る。",
-      "paths": [
-        "docs/loops.md",
-        "scripts/loop.sh",
-        "scripts/verify-halt-docs.sh"
-      ]
-    },
-    {
       "id": "worktree-isolation",
       "cmd": "node scripts/test-worktree-isolation.mjs",
       "gate": true,
       "agent_may_run": true,
       "scope": "all",
       "when": "実際の2つの linked worktree で片方の失敗がもう片方の試行回数を消費しないこと",
-      "paths": ["scripts/test-worktree-isolation.mjs", "docs/verification/**", "scripts/gate.sh", "hooks/dotagents-verify-gate.sh"]
+      "paths": ["scripts/test-worktree-isolation.mjs", "scripts/gate.sh", "hooks/dotagents-verify-gate.sh"]
     },
     {
       "id": "gate-tests",
@@ -87,21 +74,6 @@
         "hooks/dotagents-verify-gate.sh",
         "scripts/gate.sh",
         "scripts/test-auto-arm.sh"
-      ]
-    },
-    {
-      "id": "verification-evidence-tests",
-      "cmd": "./scripts/test-verification-evidence.sh",
-      "gate": true,
-      "agent_may_run": true,
-      "scope": "all",
-      "timeout": 120,
-      "when": "固定課題は正常版で成功し、拒否・未検証・Cursor 応答を壊した版を検出し、証拠を保持すること",
-      "paths": [
-        "hooks/dotagents-verify-gate.sh",
-        "scripts/gate.sh",
-        "scripts/lib/evaluate-gate.mjs",
-        "scripts/test-verification-evidence.*"
       ]
     },
     {
@@ -204,27 +176,6 @@
       "paths": [
         "scripts/**",
         "hooks/**"
-      ]
-    },
-    {
-      "id": "ci-loop-selection",
-      "cmd": "node scripts/test-ci-loop.mjs",
-      "gate": true,
-      "agent_may_run": true,
-      "scope": "all",
-      "paths": [".github/workflows/ci.yml", "scripts/check.sh", "scripts/lib/pr-templates-only.sh", "scripts/test-ci-loop.mjs"]
-    },
-    {
-      "id": "loop-tests",
-      "cmd": "./scripts/test-loop.sh",
-      "gate": true,
-      "agent_may_run": true,
-      "scope": "all",
-      "timeout": 900,
-      "when": "常に。駆動系は無人で作業を PR に出してよいか決めるので、それを止める検査は省けない",
-      "paths": [
-        "scripts/loop.sh",
-        "scripts/test-loop.sh"
       ]
     },
     {

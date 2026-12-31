@@ -6,7 +6,7 @@
 #   gate.sh disarm [dir]         止めるのをやめる
 #   gate.sh record <check> [dir] 委任したチェックをユーザーが実行したと記録する
 #   gate.sh status [dir]         掛かっているか、アイドル時間、記録済みの内容
-#   gate.sh status --json [dir]  同じ内容を、人ではなくドライバー向けに出す
+#   gate.sh status --json [dir]  同じ内容を、テストや他のスクリプト向けに出す
 #   gate.sh profile [dir]        origin に一致するプロファイルのパスを出す。一致しなければ空
 #   gate.sh verify [--json] [dir] ターンを終えずに、このリポジトリのゲートのチェックをいま実行する
 #   gate.sh gc                   終わったセッションが掛けたまま残したゲートを回収する
@@ -484,7 +484,7 @@ cmd_record() {
   echo "recorded: $check"
 }
 
-# 唯一の機械向けの出力。上の文をパースするドライバーは言い回しを変えた途端に壊れるので JSON にする。
+# 唯一の機械向けの出力。上の文をパースするスクリプトは言い回しを変えた途端に壊れるので JSON にする。
 # エスケープを間違えないよう node で組む。`status` と同じく読み取りのみ。
 cmd_status_json() {
   local root dir state ended

@@ -31,7 +31,6 @@ Claude Code・Cursor では `/da`、Codex では `$da` と入力すると一覧�
 | 今の変更を出してよいか確かめたい | `da-verify` | 登録済みの検査結果と未確認の項目 |
 | 設計判断を ADR に残したい | `da-adr` | 決定・理由・見送った案の記録。既存の ADR は図にもできる |
 | PR 本文を書きたい、レビューを依頼したい | `da-pr` | 変更の要点と確認箇所を示す本文、または Greptile への依頼文 |
-| どのスキルを追加するか、整理するか決めたい | `da-skills-audit` | 用途の重複、スキル同士の依存関係、説明文の長さ |
 
 ### 頼み方の例
 
@@ -44,7 +43,7 @@ Claude Code・Cursor では `/da`、Codex では `$da` と入力すると一覧�
 
 「対になる場所もそろえて」「QA の観点で動かして画面を撮って」「レビューも通して」は、毎回書かなくても進みます。動作確認が終わるまで、PR の作成やレビューの依頼はしません。QA 用の手順書があるリポジトリでは、プロファイルの `qa_guide` にその `SKILL.md` の絶対パスを書くと、手順書の観点で確かめます。GitHub への書き込みは頼んだ時だけ行います。サインインが必要な画面では、パスワードの入力を頼まれます。[仕上げの順番](skills/da-implement/reference/finish.md)
 
-「二重送信を直して」と頼むと、`da-implement` が二重送信を再現するテストを書き、修正と一緒に残します。「二重送信を検出するテストだけ追加して」も同じ入口です。操作動画は「この機能を CS に説明するデモ動画を作って」と依頼できます。[形式検証の例と図](docs/verification.md#作業ツリーごとの試行回数を検査する) · [PR 本文の例](skills/da-pr/reference/pr-template.md) · [旧スキル名との対応](docs/superpowers/plans/2026-11-28-skill-architecture.md)
+「二重送信を直して」と頼むと、`da-implement` が二重送信を再現するテストを書き、修正と一緒に残します。「二重送信を検出するテストだけ追加して」も同じ入口です。操作動画は「この機能を CS に説明するデモ動画を作って」と依頼できます。[PR 本文の例](skills/da-pr/reference/pr-template.md)
 
 ## 自分のリポジトリで検証する
 
@@ -69,20 +68,11 @@ Claude Code・Cursor では `/da`、Codex では `$da` と入力すると一覧�
 
 **Codex では初回に `/hooks` で hook を信頼してください。** 検査に失敗すると、Claude Code と Codex ではゲートがターンの終了を止められます。Cursor では作業を続けるようメッセージが届きますが、「未検証」の表示は出ません。導入状態の確認には `./scripts/setup.sh doctor` を使います。[ホストごとの挙動](docs/harness-facts.md)
 
-## 実装から PR までをループで回す
+## 長い作業を人の手を離して回す
 
-変更したいリポジトリで、次のように依頼を一文で渡します。小さな変更はそのまま実装・検査・レビューに進み、大きな変更は先に人が設計を確認します。PR のマージは人の担当です。[認証・準備・実行手順](docs/loops.md#打つのは1つ)
+1 つのセッションで終わる作業は `da-implement` に頼みます。複数の作業を並べて、人が見ていない間に進めたい時は [takt](https://github.com/nrslib/takt/blob/main/docs/README.ja.md) を使います。takt は計画・実装・レビュー・修正の順番と停止条件を YAML で持ち、作業ごとに作業ツリーを分けて実行します。
 
-```bash
-~/private/dotagents/scripts/loop.sh "認証を OIDC に移行したい"
-```
-
-| 規模 | 変更の目安 | 人が参加する段階 |
-|---|---|---|
-| **XS** | 小さく、既知の範囲で完結する | PR とレビュー所見を読む |
-| **S** | 小規模で、一部に未確認事項がある | 検査・レビュー・修正の結果を台帳で読む |
-| **M** | 複数の層やリスクのある箇所に触れる | `/da-review` で設計を確認し、計画をコミットする |
-| **L** | 広い変更や後戻りが難しい判断を含む | `/da-plan` で設計を固め、`/da-review` で確認する |
+takt は既定で Claude のスキルを読み込みません。takt の中でも `da-*` を使うには、[`provider_options.claude.skills.enabled` を `true` にします](https://github.com/nrslib/takt/blob/main/docs/configuration.md#claude-skill-inheritance-skills)。dotagents と組み合わせた動作は、まだ確かめていません。
 
 ## 上流のスキル
 
@@ -94,7 +84,7 @@ npx skills@1.7.4 add obra/superpowers -g -a claude-code -a cursor \
   -s test-driven-development -s using-git-worktrees -s finishing-a-development-branch \
   -s verification-before-completion -s subagent-driven-development -s requesting-code-review
 npx skills@1.7.4 add mattpocock/skills -g -a claude-code -a cursor -s grilling -s research
-npx skills@1.7.4 add getsentry/skills -g -a claude-code -a cursor -s find-bugs -s skill-scanner
+npx skills@1.7.4 add getsentry/skills -g -a claude-code -a cursor -s find-bugs
 ```
 
 ### 用途に応じて入れるもの
@@ -102,10 +92,9 @@ npx skills@1.7.4 add getsentry/skills -g -a claude-code -a cursor -s find-bugs -
 | 用途 | スキル |
 |---|---|
 | 設計・PR・レビュー・ADR・報告などの日本語を出す前に推敲する | [yomiyasu の導入と適用範囲](docs/external-skills.md#日本語の下書きを推敲する) |
-| 状態遷移を検査する、繰り返す失敗を防ぐ | `statechart`、`correct`（[pstack の採用記録](docs/pstack.md)） |
-| 設計を見直す、用語をそろえる | `improve-codebase-architecture`、`codebase-design`、`domain-modeling` |
-| 構成図・画面・試作品を作る | `archify`、`frontend-design`、`prototype` |
-| 振り返りを書く、手動作業を案内する | `retro`、`writing-for-agents`、`wizard` |
+| 用語をそろえる | `domain-modeling` |
+| 操作できる構成図を作る | `archify` |
+| モデル検査の結果を状態図にする | `statechart` |
 
 [用途別の導入コマンド](docs/external-skills.md#用途別の導入コマンド)
 
@@ -113,4 +102,3 @@ npx skills@1.7.4 add getsentry/skills -g -a claude-code -a cursor -s find-bugs -
 
 - スキルを追加・変更するには、[開発手順](CONTRIBUTING.md)と[スキルのひな型](_template/SKILL.md)を使います。全検査は `./scripts/check.sh` で実行できます。
 - スキル、hook、サブエージェントの使い分けは[仕組みの選び方](docs/mechanisms.md)に、採用理由や過去の判断は[設計方針](docs/design.md)と[決定の記録](docs/decisions.md)にあります。
-- [開発を自動化した事例の比較](docs/evaluations/2026-11-28-software-factory.md)と[環境依存を減らした記録](docs/portability.md)には、参照した資料と実際に試した範囲を載せています。

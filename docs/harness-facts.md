@@ -145,25 +145,13 @@ README は「どのリポジトリにも存在します」と書いていまし�
 
 ---
 
-## headless（`claude -p`）—— ループの駆動系が乗っている面
-
-出典: [Claude Code headless](https://code.claude.com/docs/en/headless)
-
-| 事実 | ループへの帰結 |
-|---|---|
-| `--output-format json` は `total_cost_usd` を**モデル別内訳付き**で返す。クライアント側の見積りと明記されている | **計器の一次データはこれ。** `docs/design.md` が「コストの可観測性が半分」と書いていた側が、ここで埋まる |
-| `--json-schema` ＋ `--output-format json` で、スキーマ準拠の出力が `structured_output` に入る | 所見の件数を prose から grep しなくて済む。`loop.sh` の `SCHEMA_FLAG` が1箇所だけこの名前を持つ |
-| **`--bare` は hooks・skills・plugins・MCP・auto-memory・CLAUDE.md の自動発見を全部切る。** 公式は「スクリプトと SDK 呼び出しの推奨モード」と書いている | **このリポジトリでは推奨に従うと fail-open になります。** ゲートも skill も profile も切れるので、駆動系は `--bare` を使いません。`test-loop.sh` がそれを assert します —— 公式の推奨が自分の設計と逆を向く数少ない箇所なので、書いておくだけでは足りない |
-| exit **143** = SIGTERM（ターン中断、Bash のプロセスツリーを kill、`SessionEnd` hook は走る） | 143 は「失敗」ではなく `interrupted`。作業について何も主張しない |
-| `--permission-mode auto` は `-p` の下で、分類器が繰り返しブロックすると**中断する**（人間に落とせないので） | 予測可能な方を採って `acceptEdits`。封じ込めは profile の `forbidden` と採点器の指紋検査 |
-
 ## まだ未確認のもの
 
 正直に残しておきます。**未確認を「たぶん大丈夫」に書き換えたのが今回の反省点**なので。
 
 - ~~`claude -p` のターン終了で `Stop` hook が発火するか~~ · ~~`-p` でスラッシュコマンドが届くか~~ ·
-  ~~`da-review-all` は headless で完走するか~~ · ~~`--json-schema` のフラグ名~~
-  → **すべて 2026-08-11 に実測しました。** 結果は下の節に移しました
+  ~~`--json-schema` のフラグ名~~
+  → 2026-08-11 に実測しました。結果は下の節にあります
 
 - **`CLAUDE_CONFIG_DIR` が存在するか。** 公式の settings ドキュメントに**記載がありません**（2026-08-11 確認）。
   実装の根拠にできないので `setup.sh` は `~/.claude` に固定したままです。**もし実在するなら**、install は
@@ -184,50 +172,19 @@ README は「どのリポジトリにも存在します」と書いていまし�
 
 ## headless の実測（2026-08-11）
 
-**駆動系が乗っている前提を、公式ドキュメントではなく実機で確かめました。** 使い捨てのクローンと
-`DOTAGENTS_GATE_DIR` / `DOTAGENTS_PROFILES` で隔離し、`--max-budget-usd` で上限を掛けています。
-
 | 前提 | 結果 |
 |---|---|
-| **`Stop` hook は `claude -p` のターン終了で発火する** | ✅ armed かつ**赤い**ゲートで実測: trace に `BLOCKED (probe-red)` → `RELEASED while probe-red red -- handed control back with checks failing`、`attempts.json` は `{"probe-red": 2}` |
-| **`stop_hook_active` の再入解放** | ✅ 上の2行目がそれです。**「実践側の一致は強いが公式の定義文が見つかっていない」と書いていた挙動が、このハーネスで実際にそう動く**ことを観測しました |
-| **`attempts` は1ターンで 2 進む** | ブロックで1、再入の解放で1。つまり `max_attempts: 3` は**2ターンで到達**します —— 「3回落ちたら」より早い |
-| **スラッシュコマンドは `-p` で届く** | ✅ `/da-verify` が profile を名指しして `## Verification` を出した。**`disable-model-invocation` 付き（`grill-me`）も本文が読まれた** |
-| **`da-review-all` は headless で完走する** | ✅ 18ターン、Canvas に言及、`report-format.md` 準拠 |
-| **`--json-schema` は存在し、スキーマを文字列で取る** | ✅ ただし**ファイルパスを渡すとエラーにならず永久にハングする**（stdin を閉じても）。駆動系はパスを渡していたので初回使用でハングするところでした |
-| `--output-format json` の返り | `result` / `num_turns` / `total_cost_usd` / `is_error` / `api_error_status` / `usage` / `modelUsage`。エラー時 exit 1 |
-| `--max-turns` | **`--help` に出てきません。** 代わりに `--max-budget-usd`（`--print` 専用）があります |
+| `Stop` hook は `claude -p` のターン終了で発火する | 確認した。赤いゲートで、ブロックと再入時の解放が trace に残る |
+| `attempts` は 1 ターンで 2 進む | ブロックで 1、再入の解放で 1。`max_attempts: 3` は 2 ターンで届く |
+| スラッシュコマンドは `-p` で届く | 確認した。`disable-model-invocation` 付きのスキルも本文が読まれた |
+| `--json-schema` はスキーマを文字列で取る | ファイルパスを渡すと、エラーにならず待ち続ける |
+| `--bare` は hook・スキル・`CLAUDE.md` の読み込みを切る | 公式文書で確認。付けるとゲートも動かない |
 
-**コストの実測**（このリポジトリで初めての数字）:
-`/da-review-all` **$1.99**（18ターン）· `/da-verify` $0.59（15）· `/grilling` $0.76（11）·
-自明な1ターン $0.09。**レビュー1回で約$2。**
+## linked worktree からのインストールは拒否する（2026-08-12）
 
-**測れなかった期間の理由も残しておきます。** 最初はグローバル `claude` のプラットフォームバイナリが
-中断された npm の staging に取り残されていて exec できず、次は **Keychain の
-`Claude Code-credentials` が2か月更新されていなくて 401** でした。後者は
-「ログインしたのに変わらない」という形で現れます —— **`security find-generic-password -s
-"Claude Code-credentials" | grep mdat` が更新されたかどうかの唯一の客観的な確認**です。
-
-## `gh stack` の実測（2026-08-12）—— 初回実走で分かったこと
-
-| 事実 | 確認 |
-|---|---|
-| **`gh stack init` はブランチ名を位置引数で取る** | `gh stack init -b main` だけだと `✗ interactive input required; provide branch names as arguments`。**ヘッドレスでは必ず落ちます** |
-| 既存ブランチは作り直さず adopt される | `gh stack init -b main <既存ブランチ>` → `✓ Adopted 1 branch: main ← <branch>` |
-| `gh stack view --json` はスタック外で失敗する | `✗ current branch "..." is not part of a stack`。駆動系はこれを「まだ init していない」の判定に使っています |
-| バージョン | `gh stack` v0.1.0（`github/gh-stack`） |
-
-**この1行のせいで、スタック PR 経路は一度も成立していませんでした。** そしてテストは通っていました ——
-スタブが引数なしの `stack init` を受理していたからです。**本物が拒否する呼び方を受理するスタブは、
-テストではなく2つ目のバグです。**
-
-## linked worktree では `test-setup.sh` が通らない（2026-08-12）
-
-`setup.sh` は linked worktree からのインストールを拒否します。**同一コミットで main checkout
-39 passed、linked worktree 18 passed / 19 failed** —— ガードが `die` して何もインストールされず、
-install 後の状態を見る assertion が全滅します。
-
-**無人レーンは必ず linked worktree で回る**ので、これは「ゲートがそこで永久に赤」を意味していました。
+`setup.sh` は linked worktree からのインストールを拒否します。以前はそのために、`test-setup.sh` が
+linked worktree でだけ落ちていました（main checkout 39 passed、linked worktree 18 passed / 19 failed）。
+今はテストが環境変数で回避します。
 `DOTAGENTS_ALLOW_WORKTREE_INSTALL` を立てるのは `test-setup.sh` だけ（fake HOME なのでガードが守る
 危険は当たらない）で、ガード自体は worktree 形のミニツリーで逃がし口なしに再検査します。
 

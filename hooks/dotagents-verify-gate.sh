@@ -819,12 +819,10 @@ gate_skipped=""
 # 変更集合。ルート相対で 1 回だけ求める。使うのは {files} の置換と `paths` の判定の 2 か所で、
 # git を 2 回呼ぶと間にツリーが動いた時に答えが 2 つになる。
 #
-# 基点は DOTAGENTS_GATE_DIFF_BASE があればそれ、無ければ HEAD。`scripts/loop.sh` はランディングの間
-# merge-base に固定する。途中で commit するので、HEAD 相対だと検証すべき作業そのものが隠れるため。
-# 自動で掛けた時の HEAD を基点にする。amend や rebase の後は共通の祖先まで戻す。余分なファイルを含んでも、
+# 基点は HEAD。自動で掛けた時は、途中で commit しても検証すべき作業が隠れないよう、掛けた時の HEAD にする。amend や rebase の後は共通の祖先まで戻す。余分なファイルを含んでも、
 # 編集を隠すよりよい。継いだ worktree には当てはまらないので、掛けたツリーだけで使う。
-gate_diff_base="${DOTAGENTS_GATE_DIFF_BASE:-}"
-if [[ -z "$gate_diff_base" && -s "$slug_dir/BASE" && "$(cat "$slug_dir/ACTIVE" 2>/dev/null)" == "$repo_root" ]]; then
+gate_diff_base=""
+if [[ -s "$slug_dir/BASE" && "$(cat "$slug_dir/ACTIVE" 2>/dev/null)" == "$repo_root" ]]; then
   gate_diff_base="$(git -C "$repo_root" merge-base "$(cat "$slug_dir/BASE")" HEAD 2>/dev/null)"
 fi
 gate_diff_base="${gate_diff_base:-HEAD}"
@@ -1012,9 +1010,8 @@ fi
 
 # ファイルが変わったのに、ゲートのチェックが 1 つも受け持たなかった。`paths` を安全にするのはこの block。
 #
-# これが無いと `paths` は新しい穴を作る。{files} が空で飛ばすのはきれいなツリーでだけ起き、
-# scripts/loop.sh の `round_changed_nothing` が拾う。`paths` では、ツリーが変わり、回が実際に作業し、
-# 判定できたはずのチェックがすべて辞退する。`round_changed_nothing` は発火せず、ゲートは緑と言ってしまう。
+# これが無いと `paths` は新しい穴を作る。ツリーが変わり、判定できたはずのチェックがすべて辞退しても、
+# ゲートは緑と言ってしまう。
 #
 #   変更集合が空   -> 通す。Stop hook はコードを読むだけのターンでも毎回発火し、それを止めると
 #                     ゲートが外される。

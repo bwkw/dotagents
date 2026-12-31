@@ -13,10 +13,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  # PR は base と checkout 済みのマージ結果、main は push 前後のツリーを比較する。
-  CI_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-
 jobs:
   # README は node 24 以上を求めているので、その下限で実際に全チェックを回す。
   #
@@ -26,8 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
 
       - uses: actions/setup-node@v7
         with:
@@ -46,7 +40,7 @@ jobs:
           if [ "$(cut -d. -f1 .node-version)" = "$(node -p 'process.versions.node.split(".")[0]')" ]; then
             ./scripts/check.sh --fast
           else
-            ./scripts/check.sh --ci "$CI_DIFF_BASE"
+            ./scripts/check.sh
           fi
 
   # シェルスクリプトの振る舞いを両 OS で確かめる。Linux で通って macOS（bash 3.2）で落ちる bash 4 構文と、
@@ -59,8 +53,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
 
       - uses: actions/setup-node@v7
         with:
@@ -77,7 +69,7 @@ jobs:
       - name: 全チェック
         run: |
           node --check scripts/lib/merge-settings.mjs
-          ./scripts/check.sh --ci "$CI_DIFF_BASE"
+          ./scripts/check.sh
 
       # echo ではなく printf。shell によっては JSON 文字列の \n を展開して hook に壊れた JSON を渡し、
       # hook が正しく無視する結果、間違った理由でテストが通ってしまう。
