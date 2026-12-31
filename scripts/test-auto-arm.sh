@@ -166,6 +166,22 @@ bash_tool A "$REPO" "ls > /dev/null 2>&1"
 check "Bash で読んだだけなら掛けない" "not armed" "$(status)"
 bash_tool A "$REPO/src" "printf 'x' >> a.txt"
 check "Bash で書き換えたら掛ける" 2 "$(stop A "$REPO")"
+# 作業場所と違うリポジトリを直す時は `cd <場所> && …` と書く。cwd だけを見ると、その編集に気づかない。
+for to in "cd '$REPO'" "cd \"$REPO\"" "cd ${REPO// /\\ }" "cd 'my repo'" "true; cd '$REPO/src' && cd .." "R='$REPO'; cd \"\$R\""; do
+  reset false
+  bash_tool A "$TMP" "$to && echo x >> src/a.txt"
+  check "別の場所へ移って書き換えても掛ける: ${to//$TMP/…}" 2 "$(stop A "$TMP")"
+done
+reset false
+bash_tool A "$TMP" "git -C '$REPO' mv src/a.txt src/b.txt"
+check "git -C で別のリポジトリを変えても掛ける" 2 "$(stop A "$TMP")"
+git -C "$REPO" reset -q --hard
+reset false
+bash_tool A "$TMP" "cd '$REPO' && cat src/a.txt > /dev/null"
+check "別の場所へ移って読んだだけなら掛けない" "not armed" "$(status)"
+reset false
+bash_tool A "$TMP" "cd '$TMP/no such dir' 2>/dev/null; cd '$REPO' && echo x >> src/a.txt"
+check "無い場所が混ざっても、残りを見る" 2 "$(stop A "$TMP")"
 
 reset false
 edit A "$REPO/ignored/note.txt"
