@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 編集後の hook。プロファイルのあるリポジトリを編集したら、そのセッションのターン終了ゲートを掛ける。
+# 編集後の hook。プロファイルのあるリポジトリを編集したら、そのセッションの検証ゲートを有効にする。
 #
 # ゲートは /da-verify が掛けない限り何もせず、呼ばれないまま 45 日間 1 度も掛からなかった（決定 54）。
 # きっかけをモデルの記憶に任せず、編集という事実に結び付ける。掛け方は `gate.sh arm --auto` が持つ。
@@ -60,7 +60,7 @@ while IFS= read -r file; do
     gate_dir="${DOTAGENTS_GATE_DIR:-$HOME/.claude/.dotagents-gate}"
     mkdir -p "$gate_dir" 2>/dev/null
     printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "auto-arm" "$root" \
-      "掛けられなかった: $(tr '\n' ' ' <<<"$err")" >> "$gate_dir/trace.log" 2>/dev/null
+      "ゲートを有効にできなかった: $(tr '\n' ' ' <<<"$err")" >> "$gate_dir/trace.log" 2>/dev/null
   fi
 done < <(sed 1d <<<"$found")
 exit 0

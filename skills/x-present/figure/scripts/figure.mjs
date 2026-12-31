@@ -1,5 +1,5 @@
 // HTML・SVG の図は shot、従来のカード形式は JSON から build で描く。
-//   node figure.mjs setup                      依存を ~/.cache/da-adr-figure に入れる（初回だけ）
+//   node figure.mjs setup                      依存パッケージを ~/.cache/da-adr-figure にインストールする（初回だけ）
 //   node figure.mjs check <figure.json>        定義の形だけ検査する（依存パッケージ不要）
 //   node figure.mjs html  <figure.json> <out.html>   HTML を書く（依存パッケージ不要）
 //   node figure.mjs build <figure.json> <out.png>    HTML と PNG を書き、文字があふれていたら失敗する

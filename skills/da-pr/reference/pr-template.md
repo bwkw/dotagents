@@ -12,7 +12,7 @@
 
 - 種類は `feat`・`fix`・`refactor`・`perf`・`docs`・`test`・`chore` のどれか。利用者から見た変化で選ぶ（振る舞いが増えれば `feat`、誤りを直せば `fix`）
 - 範囲は変更の中心になる機能・モジュール名を 1 つ。決められなければ `(<範囲>)` ごと省く
-- 要点はリポジトリの言語で、実装ではなく変更後の振る舞いを書く。句点は付けない
+- コロンの後の説明はリポジトリの言語で、実装ではなく変更後の振る舞いを書く。句点は付けない
 - チケット ID はリポジトリがチケットを使う場合だけ、末尾に角括弧で付ける。無ければ省く
 
 例: `fix(public-id): 公的IDの削除時に利用中の業務を示し、廃棄した番号を古い入力から戻さない [DC-12280]`
@@ -71,9 +71,9 @@
 2. 動作確認は実際に行った操作と結果を書く。操作中に撮影したスクリーンショットは、対応する結果の直後に一度だけ掲載する。変更前後の両方を実際に撮った場合は、同じ節で並べてよい。画像がない操作は文章で記録する。サンプル画像、モック画面、画像の仮置きは本文に入れない。
 3. 既存本文の判断・確認結果・未確認事項・関連リンクを照合する。画像は何をどの環境で撮ったか、あとから区別できることを確認する。添付後は `body.md` の手順で反映結果を読み直す。
 
-## 並びの出典
+## この構成の出典
 
-- 要約を 1 行目に置き、なぜ・短所・背景を本文に書く: [Google Engineering Practices](https://google.github.io/eng-practices/review/developer/cl-descriptions.html)
+- 要約を 1 行目に置き、変更の理由・短所・背景を本文に書く: [Google Engineering Practices](https://google.github.io/eng-practices/review/developer/cl-descriptions.html)
 - 問題・やり方・結果と、重点的に見てほしい箇所を書く: [GitHub Docs](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/getting-started/helping-others-review-your-changes)
 - UI の変更は変更前・変更後の画面を必須にし、手元での確かめ方を書く: [GitLab の MR テンプレート](https://gitlab.com/gitlab-org/gitlab/-/raw/master/.gitlab/merge_request_templates/Default.md)・[GitLab の開発ガイド](https://docs.gitlab.com/development/contributing/merge_request_workflow/)
 - テストの節にコマンドと結果、UI ならスクリーンショットや動画を求める: [React の PR テンプレート](https://raw.githubusercontent.com/facebook/react/main/.github/PULL_REQUEST_TEMPLATE.md)

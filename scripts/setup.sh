@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # dotagents のインストーラ。
 #   install [--dry-run] [--no-opinions]     スキルのリンク、hook のコピー、settings のマージ、
-#                                          リポジトリが配らなくなった導入物の削除
-#     --no-opinions    `hooks` だけをマージし、settings テンプレートの $opinionKeys にあるキーを省く
-#   status                                  何が入っていて最新か
-#   doctor                                  ずれと故障の診断
-#   uninstall [--dry-run]                   入れたものだけを正確に外す
+#                                          リポジトリから無くなったスキル・hook・エージェントの削除
+#     --no-opinions    settings には `hooks` だけをマージし、テレメトリと組み込みスキルの設定
+#                      （テンプレートの $opinionKeys にあるキー）は変更しない
+#   status                                  インストール済みのものと、それが最新かどうかを表示する
+#   doctor                                  不足しているもの、切れたリンク、環境の問題を診断する
+#   uninstall [--dry-run]                   このスクリプトでインストールしたものだけを削除する
 #
 # スキルは編集がすぐ効くようリンクにする。hook はコピーにする。リンクが切れた hook は 127 で終わり、
-# Claude Code はそれを非ブロックと扱うので、ガードレールが開く。
+# Claude Code はそれを「止めない」と扱うので、検査されないまま先へ進む。
 
 set -euo pipefail
 
@@ -75,7 +76,7 @@ agent_names() {
   done
 }
 
-# マニフェストが無いか壊れていれば失敗する。刈り取りは空として扱い、uninstall はそこで止まる。
+# マニフェストが無いか壊れていれば失敗する。古いものの削除（prune_*）は空として扱い、uninstall はそこで止まる。
 manifest_list() {
   node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));(m[process.argv[2]]||[]).forEach(x=>console.log(x))' "$MANIFEST" "$1"
 }
@@ -92,7 +93,7 @@ link_skill() {
   local src="$REPO/skills/$name"
 
   if [[ -e "$AGENTS_SKILLS/$name" && ! -L "$AGENTS_SKILLS/$name" ]]; then
-    bad "$AGENTS_SKILLS/$name はこちらのものではない実ディレクトリ。置き換えない"
+    bad "$AGENTS_SKILLS/$name は dotagents が作ったものではないディレクトリなので、置き換えない"
     return 1
   fi
   if points_at "$AGENTS_SKILLS/$name" "$src"; then
@@ -106,7 +107,7 @@ link_skill() {
   local dest="$CLAUDE_SKILLS/$name"
   local rel="../../.agents/skills/$name"   # ~/.claude/skills/<n> -> ~/.agents/skills/<n>
   if [[ -e "$dest" && ! -L "$dest" ]]; then
-    bad "$dest はこちらのものではない実ディレクトリ。置き換えない"
+    bad "$dest は dotagents が作ったものではないディレクトリなので、置き換えない"
   elif points_at "$dest" "$rel"; then
     note "最新: ~/.claude/skills/$name"
   else
@@ -121,12 +122,12 @@ link_agent() {
   local src="$REPO/agents/$name.md"
   local d dir label
 
-  # hook と違ってリンクでよい。切れても general-purpose に落ちるだけで、それは記録に見える。
+  # hook と違ってリンクでよい。切れても general-purpose に落ちるだけで、どのエージェントが動いたかは記録から分かる。
   for dir in "$CLAUDE_AGENTS" "$CURSOR_AGENTS"; do
     d="$dir/$name.md"
     label="${dir/#$HOME/$TILDE}/$name.md"
     if [[ -e "$d" && ! -L "$d" ]]; then
-      bad "$d はこちらのものではない実ファイル。置き換えない"
+      bad "$d は dotagents が作ったものではないファイルなので、置き換えない"
       return 1
     fi
     if points_at "$d" "$src"; then
@@ -166,15 +167,15 @@ prune_agents() {
    [[ -d "$dir" ]] || continue
    label="${dir/#$HOME/$TILDE}"
    for f in "$dir"/*.md; do
-    # `-e` は切れたリンクで偽になる。それも刈る対象なので `-L` も見る。
+    # `-e` は切れたリンクで偽になる。それも削除の対象なので `-L` も見る。
     [[ -e "$f" || -L "$f" ]] || continue
     name="$(basename "$f" .md)"
     # このリポジトリを指すリンクか、マニフェストに記録のあるものだけを対象にする。
     if points_at "$f" "$REPO/agents/$name.md" || [[ " $recorded " == *" $name "* ]]; then
       [[ " $current " == *" $name "* ]] && continue
-      [[ -L "$f" ]] || { warn "$label/$name.md はシンボリックリンクではない。残す"; continue; }
+      [[ -L "$f" ]] || { warn "$label/$name.md はシンボリックリンクではないので、削除せずに残す"; continue; }
       run rm -f "$f"
-      did "刈り取り $label/$name.md（リポジトリから消えた）"
+      did "削除 $label/$name.md（リポジトリから無くなったため）"
     fi
    done
 
@@ -183,7 +184,7 @@ prune_agents() {
     [[ -L "$f" && ! -e "$f" ]] || continue
     [[ "$(link_target "$f")" == "$REPO/agents/"* ]] || continue
     run rm -f "$f"
-    did "刈り取り $label/$(basename "$f")（リンク先が無い）"
+    did "削除 $label/$(basename "$f")（リンク先が無いため）"
    done
   done
 
@@ -192,7 +193,7 @@ prune_agents() {
     name="$(basename "$f" .toml)"
     [[ " $current " == *" $name "* ]] && continue
     run rm -f "$f"
-    did "刈り取り ~/.codex/agents/$name.toml（リポジトリから消えた）"
+    did "削除 ~/.codex/agents/$name.toml（リポジトリから無くなったため）"
   done
 }
 
@@ -209,7 +210,7 @@ copy_hook() {
   did "コピー ~/.claude/hooks/$f"
 }
 
-# write_manifest が記録を書き直すと、消えたスキルのリンクを辿れなくなるので、その前に刈る。
+# write_manifest が記録を書き直すと、消えたスキルのリンクを辿れなくなるので、その前に削除する。
 prune_skills() {
   local shipped; shipped="$(skill_names)"
   local recorded n q
@@ -218,37 +219,37 @@ prune_skills() {
     grep -qxF "$n" <<<"$shipped" && continue
     for q in "$CLAUDE_SKILLS/$n" "$AGENTS_SKILLS/$n"; do
       # 実ディレクトリは他人のもの。
-      if [[ -L "$q" ]]; then run rm -f "$q"; did "刈り取り ${q/#$HOME/$TILDE}"
-      elif [[ -e "$q" ]]; then warn "${q/#$HOME/$TILDE} はシンボリックリンクではない。残す"; fi
+      if [[ -L "$q" ]]; then run rm -f "$q"; did "削除 ${q/#$HOME/$TILDE}（リポジトリから無くなったため）"
+      elif [[ -e "$q" ]]; then warn "${q/#$HOME/$TILDE} はシンボリックリンクではないので、削除せずに残す"; fi
     done
   done
 
-  # 記録に無い孤児も、こちらの書き方で先を指す切れたリンクなら消す。
+  # 記録に無くても、dotagents が作る形のリンクで、リンク先が無いものは消す。
   local l t
   # nullglob は使わない。一致が無い時の文字列は下の `-L` で落ちる。設定が漏れると、他の glob の意味が変わる。
   for l in "$AGENTS_SKILLS"/*; do
     [[ -L "$l" && ! -e "$l" ]] || continue
     t="$(link_target "$l")"
     [[ "$t" == "$REPO/skills/"* ]] || continue
-    run rm -f "$l"; did "孤児を刈り取り ${l/#$HOME/$TILDE}（リンク先がリポジトリから消えた）"
+    run rm -f "$l"; did "切れたリンクを削除 ${l/#$HOME/$TILDE}（リンク先がリポジトリから無くなったため）"
   done
   for l in "$CLAUDE_SKILLS"/*; do
     [[ -L "$l" && ! -e "$l" ]] || continue
     t="$(link_target "$l")"
     [[ "$t" == "../../.agents/skills/"* ]] || continue
-    run rm -f "$l"; did "孤児を刈り取り ${l/#$HOME/$TILDE}（リンクの連鎖が切れている）"
+    run rm -f "$l"; did "切れたリンクを削除 ${l/#$HOME/$TILDE}（~/.agents/skills にリンク先が無いため）"
   done
 }
 
 prune_hooks() {
   local shipped; shipped="$(hook_names)"
   local installed f
-  # 記録したものだけを刈る。入れていないファイルには触らない。
+  # 記録したものだけを削除する。インストールしていないファイルには触らない。
   installed="$(manifest_list hooks 2>/dev/null || true)"
   for f in $installed; do
     if ! grep -qxF "$f" <<<"$shipped"; then
       run rm -f "$CLAUDE_HOOKS/$f"
-      did "古い hook を刈り取り ~/.claude/hooks/$f"
+      did "古い hook を削除 ~/.claude/hooks/$f"
     fi
   done
 }
@@ -284,7 +285,7 @@ merge_with_backup() { # <target> <label> <merge command...>
   return "$rc"
 }
 
-# `ls -1 <glob>` は、nullglob の下で一致が無いとカレントディレクトリを並べ、刈り取りがそれを消す。
+# `ls -1 <glob>` は、nullglob の下で一致が無いとカレントディレクトリの中身を並べ、prune_backups がそれを消す。
 backups_of() { local f; for f in "$1".dotagents-backup-*; do [[ -e "$f" ]] && printf '%s\n' "$f"; done; return 0; }
 
 # 名前の時刻は辞書順に並ぶので、逆順にすれば新しい方から残せる。
@@ -295,7 +296,7 @@ prune_backups() { # <target>
     n=$((n+1))
     if (( n > BACKUP_KEEP )); then
       run rm -f "$f"
-      did "古いバックアップを刈り取り ${f/#$HOME/$TILDE}"
+      did "古いバックアップを削除 ${f/#$HOME/$TILDE}"
     fi
   done < <(backups_of "$target" | sort -r)
 }
@@ -310,8 +311,8 @@ effective_settings_snippet() { # <template> -> path to merge (may be a temp file
   local out
   out="$(mktemp "${TMPDIR:-/tmp}/dotagents-settings.XXXXXX" 2>/dev/null)" || out=""
   if [[ -z "$out" ]]; then
-    die "settings テンプレートを絞り込む一時ファイルを作れない。マージを中止する（絞らずにマージすると、
-省くよう指定された意見キーまで当たるため）。TMPDIR を設定するか、--no-opinions を外すこと。"
+    die "一時ファイルを作れないので、settings のマージを中止する（このまま続けると、
+--no-opinions で変更しないはずの設定まで書き込むため）。TMPDIR を設定するか、--no-opinions を付けずに実行すること。"
   fi
   SETTINGS_SCRATCH="$out"
   node -e '
@@ -329,13 +330,13 @@ effective_settings_snippet() { # <template> -> path to merge (may be a temp file
 merge_settings() {
   local tmpl="$REPO/templates/claude.settings.snippet.json"
   local target="$HOME/.claude/settings.json"
-  [[ -f "$tmpl" ]] || { note "settings スニペットが無い。スキップ"; return; }
+  [[ -f "$tmpl" ]] || { note "settings のテンプレート（templates/claude.settings.snippet.json）が無いので、マージしない"; return; }
 
   local eff; eff="$(effective_settings_snippet "$tmpl")"
 
   if (( DRY_RUN )); then
     note "実行予定: templates/claude.settings.snippet.json のキーを ~/.claude/settings.json へマージ"
-    (( WITH_OPINIONS )) || note "（機構のみ。--no-opinions で env/skillOverrides を省く）"
+    (( WITH_OPINIONS )) || note "（hook だけをマージする。--no-opinions を付けたので env/skillOverrides は変更しない）"
     node "$REPO/scripts/lib/merge-settings.mjs" --print-keys "$eff" | sed 's/^/    /'
     rm -f "$SETTINGS_SCRATCH"; SETTINGS_SCRATCH=""
     return
@@ -344,7 +345,7 @@ merge_settings() {
   merge_with_backup "$target" "~/.claude/settings.json" \
     node "$REPO/scripts/lib/merge-settings.mjs" "$eff" "$target" "$MANIFEST"
   rm -f "$SETTINGS_SCRATCH"; SETTINGS_SCRATCH=""
-  ok "settings を ~/.claude/settings.json へマージした$( (( WITH_OPINIONS )) || echo '（機構のみ）')"
+  ok "settings を ~/.claude/settings.json へマージした$( (( WITH_OPINIONS )) || echo '（hook のみ）')"
 }
 
 # Codex の hook は Claude Code と同じ形なので、同じスニペットの `hooks` を使う。Cursor は形が違う。
@@ -361,7 +362,7 @@ merge_hook_file() { # <cursor|codex> <スニペット> <対象>
     node "$REPO/scripts/lib/merge-settings.mjs" "--$kind" "$tmpl" "$target" "$MANIFEST"
   ok "hook を $label へマージした"
   # Codex は信頼されていない hook を黙って飛ばす。信頼はセキュリティ設定なので、こちらでは変えない。
-  [[ "$kind" == codex ]] && warn "Codex は /hooks で信頼するまでこの hook を実行しない（定義が変わるたびに再度）"
+  [[ "$kind" == codex ]] && warn "Codex は /hooks で信頼するまでこの hook を実行しない。hook の定義が変わるたびに、信頼し直す必要がある"
   return 0
 }
 
@@ -388,10 +389,10 @@ preflight() {
   while read -r n; do
     [[ -n "$n" ]] || continue
     if [[ -e "$AGENTS_SKILLS/$n" && ! -L "$AGENTS_SKILLS/$n" ]]; then
-      bad "$AGENTS_SKILLS/$n はこちらのものではない実ディレクトリ"; blocked=1
+      bad "$AGENTS_SKILLS/$n は dotagents が作ったものではないディレクトリ"; blocked=1
     fi
     if [[ -e "$CLAUDE_SKILLS/$n" && ! -L "$CLAUDE_SKILLS/$n" ]]; then
-      bad "$CLAUDE_SKILLS/$n はこちらのものではない実ディレクトリ"; blocked=1
+      bad "$CLAUDE_SKILLS/$n は dotagents が作ったものではないディレクトリ"; blocked=1
     fi
   done < <(skill_names)
   while read -r n; do
@@ -399,11 +400,11 @@ preflight() {
     local d
     for d in "$CLAUDE_AGENTS" "$CURSOR_AGENTS"; do
       if [[ -e "$d/$n.md" && ! -L "$d/$n.md" ]]; then
-        bad "$d/$n.md はこちらのものではない実ファイル"; blocked=1
+        bad "$d/$n.md は dotagents が作ったものではないファイル"; blocked=1
       fi
     done
     if [[ -e "$CODEX_AGENTS/$n.toml" ]] && ! is_codex_generated "$CODEX_AGENTS/$n.toml"; then
-      bad "$CODEX_AGENTS/$n.toml はこちらの生成物ではない"; blocked=1
+      bad "$CODEX_AGENTS/$n.toml は dotagents が生成したファイルではない"; blocked=1
     fi
   done < <(agent_names)
 
@@ -412,10 +413,10 @@ preflight() {
 }
 
 cmd_install() {
-  # linked worktree から入れると、worktree を消した時にリンクがすべて切れる。環境変数はテスト用。
+  # linked worktree からインストールすると、worktree を消した時にリンクがすべて切れる。環境変数はテスト用。
   if [[ -f "$REPO/.git" && -z "${DOTAGENTS_ALLOW_WORKTREE_INSTALL:-}" ]]; then
-    die "$REPO は linked git worktree に見える。メインのチェックアウトから入れること --
-    worktree を消すと、入れたスキルが全部道連れになる。"
+    die "$REPO は linked git worktree のようだ。メインのチェックアウトから install を実行すること --
+    worktree を消すと、インストールしたスキルのリンクがすべて切れる。"
   fi
 
   # 途中で落ちて半端な状態を残さないよう、何かを変える前に node を確かめる。
@@ -464,9 +465,9 @@ cmd_status() {
       ok "$n  ${c_dim}（~/.agents に実体、~/.claude からリンク、Cursor は ~/.agents を直接読む）${c_off}"
     else
       local where=""
-      [[ -d "$a" ]] || where+=" agents"
-      [[ -d "$c" ]] || where+=" claude"
-      bad "$n  不足:$where"; missing=$((missing+1))
+      [[ -d "$a" ]] || where+=" ~/.agents/skills"
+      [[ -d "$c" ]] || where+=" ~/.claude/skills"
+      bad "$n  次の場所に無い:$where"; missing=$((missing+1))
     fi
   done < <(skill_names)
 
@@ -479,11 +480,11 @@ cmd_status() {
       ok "HEAD と一致 ${c_dim}($(git -C "$REPO" rev-parse --short HEAD 2>/dev/null))${c_off}"
     else
       # スキルの編集中は普通の状態なので、失敗にしない。
-      warn "未コミット。したがって既に効いている:"
+      warn "未コミットの変更がある。スキルはリンクなので、次の変更は既に反映されている:"
       while IFS= read -r line; do [[ -n "$line" ]] && note "  $line"; done <<<"$drift"
     fi
   else
-    warn "$REPO は git のチェックアウトではない。スキル本文を比べる基準が無い"
+    warn "$REPO は git のチェックアウトではないので、スキル本文を最新コミットと比べられない"
   fi
 
   echo
@@ -495,7 +496,7 @@ cmd_status() {
     elif cmp -s "$REPO/hooks/$n" "$CLAUDE_HOOKS/$n"; then
       ok "$n"
     else
-      warn "$n  導入済みのコピーがソースと違う。実行: scripts/setup.sh install"
+      warn "$n  インストール済みのコピーがリポジトリの内容と違う。更新するには scripts/setup.sh install を実行する"
     fi
   done < <(hook_names)
 
@@ -511,25 +512,25 @@ cmd_status() {
     if [[ "$where" == "claude+cursor+codex" ]]; then
       ok "$n  ${c_dim}（~/.claude/agents・~/.cursor/agents・~/.codex/agents）${c_off}"
     elif [[ -n "$where" ]]; then
-      warn "$n  $where にしか無い。他のエージェントからは届かない"; missing=$((missing+1))
+      warn "$n  $where にしかインストールされていない。ほかの製品からは使えない"; missing=$((missing+1))
     elif [[ -e "$CLAUDE_AGENTS/$n.md" || -e "$CURSOR_AGENTS/$n.md" ]]; then
-      warn "$n  あるが、こちらのリンクではない。触らない"
+      warn "$n  同じ名前のファイルがあるが、dotagents が作ったリンクではないので変更しない"
     else
       bad "$n  未導入"; missing=$((missing+1))
     fi
   done < <(agent_names)
 
   echo
-  echo "hook の配線"
+  echo "hook の登録"
   local file who
   for who in "Claude:.claude/settings.json" "Cursor:.cursor/hooks.json" "Codex:.codex/hooks.json"; do
     file="$HOME/${who#*:}"
-    for n in "dotagents-japanese-writing:日本語の推敲" "dotagents-verify-gate:Stop ゲート" "dotagents-auto-arm:編集時の自動 arm" "dotagents-lint-skill-frontmatter:frontmatter lint"; do
-      if grep -qs "${n%%:*}" "$file"; then ok "${who%%:*} の${n#*:}"; else warn "${who%%:*} の${n#*:}  未配線"; fi
+    for n in "dotagents-japanese-writing:日本語の推敲" "dotagents-verify-gate:Stop ゲート" "dotagents-auto-arm:編集時のゲート自動有効化" "dotagents-lint-skill-frontmatter:frontmatter lint"; do
+      if grep -qs "${n%%:*}" "$file"; then ok "${who%%:*} の${n#*:}"; else warn "${who%%:*} の${n#*:}  未登録"; fi
     done
   done
-  note "Cursor の stop hook はブロックできず、追いメッセージを差し込むだけ。同等ではない（docs/decisions.md）。"
-  note "Codex は /hooks で信頼するまで hook を実行しない。配線済みでも未信頼なら素通り。"
+  note "Cursor の stop hook はターンの終了を止められず、作業を続けるよう促すメッセージを送るだけ。Claude Code や Codex と同じ動作にはならない（docs/decisions.md）。"
+  note "Codex は /hooks で信頼するまで hook を実行しない。登録済みでも、信頼していなければ検査は行われない。"
 
   echo
   if (( missing )); then
@@ -544,7 +545,7 @@ cmd_doctor() {
 
   # 報告だけして入れない。入れるかは利用者が決める。各名前が README.md にあることは verify-skills.sh が確かめる。
   # dotagents:upstream-flow-skills research grilling writing-plans executing-plans test-driven-development systematic-debugging receiving-code-review using-git-worktrees subagent-driven-development requesting-code-review finishing-a-development-branch verification-before-completion find-bugs
-  echo "手順書の流れが使う upstream スキル"
+  echo "dotagents の手順から使う外部スキル"
   # 写しを持つとずれるので、上のマーカーを読む。
   local UPSTREAM_FLOW_SKILLS; UPSTREAM_FLOW_SKILLS="$(sed -n 's/^ *# dotagents:upstream-flow-skills //p' "${BASH_SOURCE[0]}")"
   local u umissing=0
@@ -554,7 +555,7 @@ cmd_doctor() {
   if (( umissing == 0 )); then
     ok "すべてある"
   else
-    warn "$umissing 件が未導入。手順書の該当ステップは黙って欠ける。README.md を参照"
+    warn "$umissing 件がインストールされていない。そのスキルを使う手順は、エラーも出ずに抜ける。インストール方法は README.md を参照"
   fi
 
   echo
@@ -569,7 +570,7 @@ cmd_doctor() {
   if (( pn > 0 )); then
     ok "$REPO/profiles にプロファイル $pn 件 ${c_dim}（ゲートが検査するのは remote が一致するリポジトリだけ）${c_off}"
   else
-    warn "プロファイルが無い。ゲートはどのリポジトリでも黙って pass する。profiles/_example.*.json をコピーするか、/da-verify を実行すること"
+    warn "プロファイルが無いので、ゲートはどのリポジトリでも何も検査せずに通す。profiles/_example.*.json をコピーするか、/da-verify を実行すること"
   fi
 
   echo
@@ -580,19 +581,19 @@ cmd_doctor() {
   command -v node >/dev/null && ok "node $(node -v)" || { bad "node が見つからない（settings のマージに必要）"; problems=$((problems+1)); }
 
   echo
-  echo "宙に浮いたリンク"
+  echo "切れたシンボリックリンク"
   local d found=0
   for d in "$AGENTS_SKILLS"/* "$CLAUDE_SKILLS"/*; do
     [[ -L "$d" ]] || continue
     if [[ ! -e "$d" ]]; then
-      bad "${d/#$HOME/$TILDE} -> $(link_target "$d")  （壊れている）"
+      bad "${d/#$HOME/$TILDE} -> $(link_target "$d")  （リンク先が無い）"
       found=1; problems=$((problems+1))
     fi
   done
   (( found )) || ok "なし"
 
   echo
-  echo "こちらの名前空間にある他人の項目"
+  echo "dotagents のスキルと同じ名前の、別のスキル"
   # 例: npx skills の --copy で入れたスキル。
   found=0
   local ours; ours="$(skill_names)"
@@ -600,12 +601,12 @@ cmd_doctor() {
     [[ -e "$d" ]] || continue
     local n; n="$(basename "$d")"
     grep -qxF "$n" <<<"$ours" || continue
-    [[ -L "$d" ]] || { warn "$n は実ディレクトリだが、同名のスキルをこちらが配っている"; found=1; }
+    [[ -L "$d" ]] || { warn "$n は dotagents が作ったリンクではなく、同じ名前の別のディレクトリ"; found=1; }
   done
   (( found )) || ok "なし"
 
   echo
-  echo "hook のブロック契約"
+  echo "hook が処理をブロックできるか"
   # 止められるのは、Stop/PostToolUse の exit 2 と、PreToolUse の permissionDecision だけ。
   found=0
   local f
@@ -614,7 +615,7 @@ cmd_doctor() {
     # この 2 つは、作業を止める役割を持たない。
     case "$(basename "$f")" in dotagents-japanese-writing.sh|dotagents-auto-arm.sh) continue ;; esac
     grep -qE 'exit 2|permissionDecision|followup_message' "$f" \
-      || { warn "$(basename "$f") にブロック経路が無い（'exit 2' も permissionDecision も無い）。何も止められない"; found=1; }
+      || { warn "$(basename "$f") に処理をブロックするコードが無い（'exit 2' も permissionDecision も無い）ので、何も止められない"; found=1; }
   done
   (( found )) || ok "ガードレールの hook はすべてブロックできる"
 
@@ -626,7 +627,7 @@ cmd_doctor() {
 # --- アンインストール
 
 cmd_uninstall() {
-  [[ -f "$MANIFEST" ]] || die "${MANIFEST/#$HOME/$TILDE} にマニフェストが無い。導入の記録が無い"
+  [[ -f "$MANIFEST" ]] || die "${MANIFEST/#$HOME/$TILDE} にマニフェスト（インストールの記録）が無い。何を削除すればよいか分からないので中止する"
 
   local skills hooks agents
   skills="$(manifest_list skills)"
@@ -639,7 +640,7 @@ cmd_uninstall() {
     for p in "$CLAUDE_SKILLS/$n" "$AGENTS_SKILLS/$n"; do
       # 実ディレクトリは他人のもの。
       if [[ -L "$p" ]]; then run rm -f "$p"; did "削除 ${p/#$HOME/$TILDE}"
-      elif [[ -e "$p" ]]; then warn "${p/#$HOME/$TILDE} はシンボリックリンクではない。残す"; fi
+      elif [[ -e "$p" ]]; then warn "${p/#$HOME/$TILDE} はシンボリックリンクではないので、削除せずに残す"; fi
     done
   done
 
@@ -652,7 +653,7 @@ cmd_uninstall() {
     for d in "$CLAUDE_AGENTS" "$CURSOR_AGENTS"; do
       a="$d/$n.md"
       if [[ -L "$a" ]]; then run rm -f "$a"; did "削除 ${d/#$HOME/$TILDE}/$n.md"
-      elif [[ -e "$a" ]]; then warn "${d/#$HOME/$TILDE}/$n.md はシンボリックリンクではない。残す"; fi
+      elif [[ -e "$a" ]]; then warn "${d/#$HOME/$TILDE}/$n.md はシンボリックリンクではないので、削除せずに残す"; fi
     done
     if is_codex_generated "$CODEX_AGENTS/$n.toml"; then
       run rm -f "$CODEX_AGENTS/$n.toml"; did "削除 ~/.codex/agents/$n.toml"
@@ -672,10 +673,10 @@ cmd_uninstall() {
 
   if [[ -f "$REPO/templates/claude.settings.snippet.json" ]]; then
     if (( DRY_RUN )); then
-      note "実行予定: マニフェストに記録した settings のキーを戻す"
+      note "実行予定: インストール時に追加した設定を ~/.claude/settings.json から削除"
     else
       node "$REPO/scripts/lib/merge-settings.mjs" --revert "$HOME/.claude/settings.json" "$MANIFEST"
-      ok "追加した settings のキーを戻した"
+      ok "インストール時に追加した設定を ~/.claude/settings.json から削除した"
     fi
   fi
 
@@ -684,10 +685,10 @@ cmd_uninstall() {
     t="$HOME/.$kind/hooks.json"
     [[ -f "$t" ]] || continue
     if (( DRY_RUN )); then
-      note "実行予定: マニフェストに記録した hook 項目を ${t/#$HOME/$TILDE} から外す"
+      note "実行予定: インストール時に追加した hook 項目を ${t/#$HOME/$TILDE} から削除"
     else
       node "$REPO/scripts/lib/merge-settings.mjs" "--revert-$kind" "$t" "$MANIFEST"
-      ok "${t/#$HOME/$TILDE} に追加した hook 項目を戻した"
+      ok "インストール時に追加した hook 項目を ${t/#$HOME/$TILDE} から削除した"
     fi
   done
 

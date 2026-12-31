@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stop ゲートのテスト。閉じた環境で動く: 使い捨ての git リポジトリとプロファイルだけで、実ビルドはしない。
 #
-# ゲートは閉じて失敗しなければならない唯一の部品なので、振る舞いを前提にせず断言する。
+# ゲートは、故障した時に通さず止めなければならない唯一の部品なので、動作を仮定せずにテストで確かめる。
 # 下のケースはどれも実際に起きた失敗の形: アイドル中に発火する、知らないリポジトリのコマンドを
 # 推測する、「ユーザーに実行を頼んだ」を証拠として受け取る。
 
@@ -175,7 +175,7 @@ grep -q "files=a.txt" "$TMP/stderr" \
   || { printf '%s✗%s   {files} が差し込まれていない（stderr: %s）\n' "$c_red" "$c_off" "$(tr '\n' ' ' <"$TMP/stderr")"; fail=$((fail+1)); }
 
 echo
-echo "verify-gate — 故障時は閉じて失敗する"
+echo "verify-gate — 故障した時は、通さずに止める"
 echo
 
 # パスに空白を含むリポジトリ。空白区切りでフィールドを渡すと cwd が切れ、git が落ち、ゲートが黙って開く。
@@ -207,7 +207,7 @@ else
   node_exit="$(printf '{"cwd":"%s","hook_event_name":"Stop"}' "$REPO" \
     | env PATH=/usr/bin:/bin DOTAGENTS_GATE_DIR="$GATE" DOTAGENTS_PROFILES="$PROFILES" \
       /bin/bash "$HOOK" 2>/dev/null; echo $?)"
-  check "node が使えない -> 止める（開いて失敗しない）" 2 "$node_exit"
+  check "node が使えない -> 通さずに止める" 2 "$node_exit"
 fi
 
 # プロファイルのディレクトリが消えた（リポジトリを移した）ら止める。
@@ -1018,7 +1018,12 @@ node -e '
   && ok "   ...飛ばしたチェックを理由つきで名指し、消えない" \
   || no "   skipped が only-changed:no_files を名指さない（raw: $(head -c 200 "$TMP/vout")）"
 
-# 閉じて失敗する。sidecar が無い・読めないは「分からない」で、答えが無いことは yes ではない。`verify` は
+verify "$REPO" >/dev/null
+grep -q 'only-changed:no_files' "$TMP/vout" && ! grep -q 'all gating checks green' "$TMP/vout" \
+  && ok "   ...--json 無しでも、飛ばしたチェックを名指し、緑と言わない" \
+  || no "   文面では全部通ったように見える（raw: $(head -c 200 "$TMP/vout")）"
+
+# 失敗として扱う。sidecar が無い・読めないは「分からない」で、答えが無いことは yes ではない。`verify` は
 # sidecar を必ず自分で書くので、固定すべきは壊れた sidecar へのマージの反応。下の妥当性テストで直接断言する。
 # --- `paths`: 変更に該当するチェックだけを実行する -------------------------------
 # 間違った理由で通る 2 つの道を、作りで塞ぐ:
