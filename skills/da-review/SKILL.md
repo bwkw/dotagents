@@ -1,6 +1,6 @@
 ---
 name: da-review
-description: 設計や仕様に穴がないか、PR や手元の差分をレビューする時に使う。業務のあるべき形を先に決め、設計・実装との差、不可逆な判断、層をまたぐ影響を調べ、決まりは証明や反例で確かめる。
+description: 設計や仕様に穴がないか、PR や手元の差分をレビューする時に使う。`git diff` などで差分を開く前に、このスキルだけを先に呼ぶ。業務のあるべき形を先に決め、設計・実装との差、不可逆な判断、層をまたぐ影響を調べ、決まりは証明や反例で確かめる。
 argument-hint: "[設計書・change-id | PR URL・base・パス・all | 設計と差分]"
 allowed-tools: Read, Grep, Glob, Write, Skill, Task, Artifact, WebFetch, Bash(git:*), Bash(gh:*), Bash(pnpm:*), Bash(npm:*), Bash(npx:*), Bash(yarn:*), Bash(make:*), Bash(bundle:*), Bash(node:*), Bash(lean:*), Bash(bash "${CLAUDE_SKILL_DIR}/reference/profile.sh"), Bash(bash "${CLAUDE_SKILL_DIR}/reference/measure-diff.sh" *)
 metadata:
@@ -12,6 +12,17 @@ metadata:
 「この差分は正しいか」の前に「本来どうあるべきか」を問う。あるべき形を先に書き、設計や実装との差を所見にする。
 
 **レビューは読み取り専用。** コード・設定・設計書を変更しない。成果物は、所見と、対象と持ち主に応じて作る概要・行コメントの下書きである。投稿は、下書きに対して明示の指示があった時だけ行う。
+
+差分を頼まれた時は、次のとおり始める。
+
+**最初にこのコマンドだけを実行し、次に、あるべき形を返答に書く。変更に関わる本文（実装、テスト、差分）はその後に開く。** <!-- dotagents:copy first-command -->
+
+```bash
+git status -sb; git log --oneline <比較元>..<比較先>; git diff --stat <比較元>...<比較先>
+cat "${CLAUDE_SKILL_DIR}/reference/ideal-form.md" "${CLAUDE_SKILL_DIR}/reference/formal-methods.md"
+```
+
+PR なら 1 行目を `gh pr view <PR_URL> --json title,body,files,commits` に替える。
 
 ## 実行条件
 
@@ -48,7 +59,7 @@ inline は各 `x-review-<layer>` を同じ文脈でスキルとして呼び（�
 
 ## 完了条件
 
-選んだ手順の完了条件を満たし、未確認の範囲を返す。
+選んだ手順の完了条件を満たし、未確認の範囲を返す。「決まりの確かめ方」は小さい変更でも省かず、条件に当たる決まりが無ければ「対象なし」と理由を 1 行で書く。
 
 変更概要は、同じ利用場面での変更前と変更後の違いから書き始める。どこまで追い、何を図・表・文で示すかは `${CLAUDE_SKILL_DIR}/reference/overview-artifact.md` の問いに照らして決める（自分の作業でページを作らない時は、このファイルを開かず、文だけで書く）。他人の PR では回答の冒頭に「誰の何がどう変わるか」と概要ページへのリンクを置く。投稿を頼まれたら対象の PR・head・行を照合し、指示された範囲だけ投稿する。PR の承認と変更の要求は、どちらにするかを利用者本人が指示した時だけ行う。
 

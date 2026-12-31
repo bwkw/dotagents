@@ -145,6 +145,39 @@ done
 for requirement in 'sorry' '#print axioms' '実装の enum' '証明していない'; do
   require "$FORMAL" "$requirement" "定理証明の条件: $requirement"
 done
+# 実装や差分の本文を先に開くと、あるべき形が今の実装の説明になる。最初に打つ手で順番が決まる。
+IMPL="$REPO/skills/da-implement/SKILL.md"
+first_line="$(grep -n 'reference/ideal-form.md' "$IMPL" | head -1 | cut -d: -f1 || true)"
+code_line="$(grep -n '既存テスト' "$IMPL" | head -1 | cut -d: -f1 || true)"
+[[ -n "$first_line" && -n "$code_line" ]] && (( first_line < code_line )) || {
+  echo "da-implement が、あるべき形より先に実装とテストを読ませています" >&2; exit 1;
+}
+# 本文を開くコマンドは、スキルの呼び出しと同じ返答で同時に出される。本文が届く前なので、description で先に伝える。
+# 本文を読んだ後の最初のコマンドも丸ごと渡す。禁止の文だけでは守られなかった。
+for skill in da-review da-implement; do
+  sed -n '/^description:/p' "$REPO/skills/$skill/SKILL.md" | grep -Eq '(開く|する)前に、このスキルだけを先に呼ぶ' || {
+    echo "${skill} の description が、本文を開く前に呼ぶことを伝えていません" >&2; exit 1; }
+  first_block="$(awk '/^```bash/{on=1;next} /^```/{if(on)exit} on' "$REPO/skills/$skill/SKILL.md")"
+  for part in 'git log' 'reference/ideal-form.md' 'reference/formal-methods.md'; do
+    grep -Fq -- "$part" <<<"$first_block" || { echo "${skill} の最初のコマンドに ${part} がありません" >&2; exit 1; }
+  done
+  if grep -E 'git show|gh pr diff|git diff' <<<"$first_block" | grep -vq -- '--stat'; then
+    echo "${skill} の最初のコマンドが本文を出します" >&2; exit 1
+  fi
+  awk '/^```bash/{exit 1} /^## /{exit 0}' "$REPO/skills/$skill/SKILL.md" && {
+    echo "${skill} の最初のコマンドが、最初の節より後ろにあります" >&2; exit 1; }
+done
+require "$IDEAL" '返答に文で書き出す' "あるべき形を見える所に書かせる"
+sed -n '/^## 完了条件/,$p' "$REPO/skills/da-review/SKILL.md" | grep -Fq '対象なし' || {
+  echo "da-review の完了条件に、形式検証の対象が無い時の書き方がありません" >&2; exit 1; }
+require "$REPO/skills/da-plan/reference/findings.md" 'reference/formal-methods.md' "修正計画も、直し方を形式検証で確かめる"
+require "$REPO/skills/da-plan/reference/findings.md" '## 決まりの確かめ方' "修正計画に結果の表が残る"
+# 省いても報告が完成して見えるので、完了条件で報告に書かせる。
+done_section="$(sed -n '/^## 完了条件/,$p' "$IMPL")"
+for item in '仕上げの記録' '対象なし'; do
+  grep -Fq -- "$item" <<<"$done_section" || { echo "da-implement の完了条件に「${item}」がありません" >&2; exit 1; }
+done
+require "$REPO/skills/da-implement/reference/finish.md" '#### 仕上げの記録' "仕上げの 1 から 4 を報告に残す表"
 # 条件の写しがあると片方だけ直され、狭い方を読んだ手順が形式検証を飛ばす。
 for route in "$REPO"/skills/{da-review,da-plan,da-implement}/SKILL.md "$REPO"/skills/da-review/reference/{design,diff}.md; do
   require "$route" '「使う条件」' "$route が条件の定義を指す"
