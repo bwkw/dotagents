@@ -227,6 +227,10 @@ check_skill() {
     fi
   done < <(instruction_files "$dir" -type l)
 
+  if grep -qF '${CLAUDE_SKILL_DIR}' <<<"$body" && ! grep -qF 'dotagents:copy skill-dir' <<<"$body"; then
+    err "$id" "\${CLAUDE_SKILL_DIR} を使っているのに、変数を展開しないホストでの読み方（dotagents:copy skill-dir）が無い"
+  fi
+
   # 相対パスは、cwd の違うサブエージェントで解決しない。
   if [[ -d "$dir/reference" ]]; then
     # 本文に CLAUDE_SKILL_DIR があるかではなく、パスを 1 つずつ見る。

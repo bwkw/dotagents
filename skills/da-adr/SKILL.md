@@ -35,6 +35,8 @@ metadata:
 
 ## 読むファイル
 
+`${CLAUDE_SKILL_DIR}` はこのスキルのディレクトリを指す。変数を展開しないホストでは、この SKILL.md の親ディレクトリから解決する。 <!-- dotagents:copy skill-dir -->
+
 ### 常に読む
 
 | ファイル | 理由 |

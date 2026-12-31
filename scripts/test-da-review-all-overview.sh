@@ -154,6 +154,14 @@ code_line="$(grep -n '既存テスト' "$IMPL" | head -1 | cut -d: -f1 || true)"
 }
 # 本文を開くコマンドは、スキルの呼び出しと同じ返答で同時に出される。本文が届く前なので、description で先に伝える。
 # 本文を読んだ後の最初のコマンドも丸ごと渡す。禁止の文だけでは守られなかった。
+# 1 行に並んだコマンドを分けてから見る。行単位で見ると、隣の --stat に隠れて見逃す。
+shows_body() {
+  tr ';&|' '\n' | grep -E 'git (show|diff|log)|gh pr diff' | grep -v -- '--stat' \
+    | grep -Eq 'git (show|diff)|gh pr diff|git log.* (-p|-u|--patch)( |$)'
+}
+for leak in 'git diff --stat a...b; git diff a...b' 'git log -p a..b' 'git status && git show HEAD' 'gh pr diff 1'; do
+  shows_body <<<"$leak" || { echo "本文を出すコマンドを見逃します: ${leak}" >&2; exit 1; }
+done
 for skill in da-review da-implement; do
   sed -n '/^description:/p' "$REPO/skills/$skill/SKILL.md" | grep -Eq '(開く|する)前に、このスキルだけを先に呼ぶ' || {
     echo "${skill} の description が、本文を開く前に呼ぶことを伝えていません" >&2; exit 1; }
@@ -161,12 +169,18 @@ for skill in da-review da-implement; do
   for part in 'git log' 'reference/ideal-form.md' 'reference/formal-methods.md'; do
     grep -Fq -- "$part" <<<"$first_block" || { echo "${skill} の最初のコマンドに ${part} がありません" >&2; exit 1; }
   done
-  if grep -E 'git show|gh pr diff|git diff' <<<"$first_block" | grep -vq -- '--stat'; then
-    echo "${skill} の最初のコマンドが本文を出します" >&2; exit 1
-  fi
+  if shows_body <<<"$first_block"; then echo "${skill} の最初のコマンドが本文を出します" >&2; exit 1; fi
   awk '/^```bash/{exit 1} /^## /{exit 0}' "$REPO/skills/$skill/SKILL.md" && {
     echo "${skill} の最初のコマンドが、最初の節より後ろにあります" >&2; exit 1; }
 done
+# 設計のレビューでは設計書そのものが答えになる。最初に全文を開くと、書いてある解決策の説明になる。
+REVIEW_HEAD="$(sed -n '1,/^## 実行条件/p' "$REPO/skills/da-review/SKILL.md")"
+grep -Fq "grep -n '^#' <設計書>" <<<"$REVIEW_HEAD" || {
+  echo "da-review の冒頭に、設計を頼まれた時の最初のコマンドがありません" >&2; exit 1; }
+sed -n '/^description:/p' "$REPO/skills/da-review/SKILL.md" | grep -Fq '設計書や差分' || {
+  echo "da-review の description が、設計書を開く前に呼ぶことを伝えていません" >&2; exit 1; }
+# 見えない防御の想像だけで、反例のある不具合が質問に下がらないようにする。
+require "$REPO/skills/_shared/review-evidence.md" '見えない場所で防がれているかもしれない' "想像上の防御で格下げしない"
 require "$IDEAL" '返答に文で書き出す' "あるべき形を見える所に書かせる"
 sed -n '/^## 完了条件/,$p' "$REPO/skills/da-review/SKILL.md" | grep -Fq '対象なし' || {
   echo "da-review の完了条件に、形式検証の対象が無い時の書き方がありません" >&2; exit 1; }
