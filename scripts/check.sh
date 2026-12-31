@@ -2,7 +2,7 @@
 # このリポジトリの検査を 1 コマンドで全部回す。
 #
 #   scripts/check.sh          全部を実行
-#   scripts/check.sh --fast   振る舞いのスイートを飛ばす（構文と lint だけ）
+#   scripts/check.sh --fast   動作のテストを省く（構文と lint などの短い検査だけ）
 
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -95,7 +95,7 @@ step "配るスクリプトがすべて実行可能" executable_bits
 step "スキルの lint（不変条件、予算、エージェント、上書き範囲）" ./scripts/verify-skills.sh
 step "操作順の探索が反例と未完了を成功にしない" node scripts/test-explore-states.mjs
 step "同じ決まりが 2 つのファイルに無い" node scripts/check-single-source.mjs
-step "写しの検査が落ちるべき時に落ちる" node scripts/test-single-source.mjs
+step "決まりの重複の検査が、違反を見逃さない" node scripts/test-single-source.mjs
 step "da-review の概要出力の契約" ./scripts/test-da-review-all-overview.sh
 step "x-present が壊れたシナリオを撮影前に弾く" ./scripts/test-da-demo-video.sh
 step "x-present が壊れた定義と文字のあふれを弾く" ./scripts/test-da-adr-figure.sh
@@ -106,13 +106,13 @@ if (( ! FAST )); then
 
   step "worktree ごとに失敗回数を分離する" node scripts/test-worktree-isolation.mjs
   step "verify-gate の振る舞い"    ./scripts/test-verify-gate.sh
-  step "編集したセッションのゲートを自動で掛ける" ./scripts/test-auto-arm.sh
+  step "編集したセッションのゲートを自動で有効にする" ./scripts/test-auto-arm.sh
   step "lint-hook と lint の範囲" ./scripts/test-lint-hook.sh
   step "インストーラの振る舞い"      ./scripts/test-setup.sh
-  step "人の入力を待たない" ./scripts/test-non-interactive.sh
+  step "スクリプトと hook が人の入力を待たない" ./scripts/test-non-interactive.sh
 
   tree_clean() { [[ "$(git status --porcelain 2>/dev/null)" == "$tree_before" ]]; }
-  step "スイートが作業ツリーを元のまま残した" tree_clean
+  step "テストが作業ツリーを変更していない" tree_clean
 fi
 
 echo
@@ -120,4 +120,4 @@ if (( ${#failed[@]} )); then
   printf '%s%d 件失敗:%s %s\n' "$c_red" "${#failed[@]}" "$c_off" "${failed[*]}"
   exit 1
 fi
-printf '%s✓ すべての検査に合格%s%s\n' "$c_green" "$( (( FAST )) && printf '（fast: 振る舞いのスイートは省略）')" "$c_off"
+printf '%s✓ すべての検査に合格%s%s\n' "$c_green" "$( (( FAST )) && printf '（--fast のため、動作のテストは省略）')" "$c_off"

@@ -9,7 +9,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
 
-# 刈り込みを試すため、テスト中のリポジトリ内にプローブを 1 つ作る。途中で中断しても
+# 削除したスキルのリンクが消えるかを試すため、テスト中のリポジトリ内にプローブを 1 つ作る。途中で中断しても
 # skills/ephemeral-probe が作業ツリーに残って commit されないよう、trap でも消す。
 PROBE_STAGED="$REPO/skills/_ephemeral-probe"
 PROBE_LIVE="$REPO/skills/ephemeral-probe"
@@ -213,7 +213,7 @@ for a in $(ls "$REPO/agents" | sed 's/\.md$//'); do
   fi
 done
 
-# バックアップの無い対象（初めて作る ~/.codex/hooks.json）で、刈り取りがカレントディレクトリを列挙して
+# バックアップの無い対象（初めて作る ~/.codex/hooks.json）で、prune_backups がカレントディレクトリを列挙して
 # 消しにいかないこと。prune_skills の nullglob が漏れると、空の glob で `ls -1` が cwd を並べ、4 件目以降を rm していた。
 FRESH="$TMP/fresh-home"; CWDP="$TMP/cwd-probe"
 mkdir -p "$FRESH" "$CWDP"; touch "$CWDP"/{a,b,c,d,e}
@@ -410,11 +410,11 @@ seeded="$(backups)"
 # わざと変更を起こさない。上限は何も変えない install にも効く必要がある。
 run_setup install >/dev/null
 (( $(backups) <= 3 )) \
-  && ok "バックアップは 3 世代に刈り込まれる（${seeded} から $(backups) へ）" \
+  && ok "古いバックアップを削除し、3 世代だけ残す（${seeded} から $(backups) へ）" \
   || no "種 ${seeded} 個に対してバックアップが $(backups) 個残った -- 数に上限が無い"
 # 残すのは新しい方。でないと本当に欲しい変更前の姿を捨てることになる。
 ls -1 "$FAKE/.claude/settings.json".dotagents-backup-* 2>/dev/null | grep -q '20200101000001' \
-  && no "刈り込みが最古を残し、新しい方を捨てた" \
+  && no "最も古いバックアップを残し、新しい方を削除した" \
   || ok "   捨てられたのは古い方"
 
 # マニフェストは uninstall が戻すものの唯一の記録で、重複は存在しないものの削除要求になる。

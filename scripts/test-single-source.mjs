@@ -33,15 +33,15 @@ test('少し変えた写しで落ち、両方の場所を示す', () => {
   assert.equal(r.status, 1)
   assert.match(r.out, /写し: agents\/b\.md:2 と skills\/a\/SKILL\.md:1/)
 })
-test('持ち主の外で語句を使うと落ちる。短い語句も、表の中も見る', () => {
+test('定義元以外で語句を使うと落ちる。短い語句も、表の中も見る', () => {
   const r = check({ 'skills/a/SKILL.md': '上限は 1,000 行 <!-- dotagents:owns 1,000 行 -->', 'skills/b/SKILL.md': '| **1,000 行**超 | 分ける |' })
   assert.equal(r.status, 1)
-  assert.match(r.out, /持ち主の外: 「1,000 行」.*skills\/b\/SKILL\.md:1/)
+  assert.match(r.out, /定義元以外での使用: 「1,000 行」.*skills\/b\/SKILL\.md:1/)
 })
-test('持ち主が 2 つあると落ちる', () => {
+test('定義元が 2 つあると落ちる', () => {
   const r = check({ 'skills/a/SKILL.md': '上限 <!-- dotagents:owns 80 行 -->', 'skills/b/SKILL.md': '別の上限 <!-- dotagents:owns 80 行 -->' })
   assert.equal(r.status, 1)
-  assert.match(r.out, /持ち主が 2 つ/)
+  assert.match(r.out, /定義元が 2 つ/)
 })
 test('印つきの写しは、一字一句同じなら通り、ずれると落ちる', () => {
   const line = `${rule} <!-- dotagents:copy resend -->`

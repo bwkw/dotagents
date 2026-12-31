@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // スニペットが宣言するキーだけを ~/.claude/settings.json へマージし、書いたものを正確に記録する。
-// uninstall はその記録の分だけを取り戻す。
+// uninstall はその記録の分だけを取り除く。
 //
 // 編集対象には他人の秘密が入っている（env.OTEL_EXPORTER_OTLP_HEADERS は Datadog の API キーを平文で
 // 持つ）。自分で書いていない値は読まず、写さず、書き直さない。スニペットに無いキーは、マージ先の
@@ -79,7 +79,7 @@ function mergeLeaves(dst, src, recorded, prefix = "") {
     // 以前こちらが書いた値でなければ既存の値は残す。意図して変えた人がいるかもしれず、install の
     // たびに上書きするツールは外される。
     if (key in dst && dst[key] !== value && !recorded.previous.includes(path)) {
-      console.error(`  スキップ ${path}: 既に別の値が入っている（こちらが変えるものではない）`);
+      console.error(`  スキップ ${path}: 既に別の値が設定されているので、変更せずに残す`);
       continue;
     }
 
@@ -260,7 +260,7 @@ if (mode === "--revert") {
   const [targetPath, manifestPath] = rest;
   const target = readJson(targetPath, null);
   const manifest = readJson(manifestPath);
-  if (!target) { console.error("戻すものが無い。対象が存在しない"); process.exit(0); }
+  if (!target) { console.error("設定ファイルが無いので、取り除くものは無い"); process.exit(0); }
 
   for (const path of manifest.settingsKeys ?? []) {
     deletePath(target, path);

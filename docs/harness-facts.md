@@ -1,10 +1,10 @@
 # ホストの実挙動
 
-hook の終了コードと時間切れの意味を、公式の文書と実測で確かめた記録。推測で設計すると、外れた時に検査が働かないまま通ってしまう。そこで、確かめたことと確かめていないことを分けて書く。
+Claude Code・Cursor・Codex（以下、ホスト）で、hook の終了コードと時間切れがどう扱われるかを、公式の文書と実測で確かめた記録。推測で設計すると、推測が外れた時に検査が働かないまま通ってしまう。そこで、確かめたことと確かめていないことを分けて書く。
 
 出典は [Claude Code Hooks](https://code.claude.com/docs/en/hooks)、[Best practices](https://code.claude.com/docs/en/best-practices)、[Cursor Subagents](https://cursor.com/docs/subagents)、Codex の [Skills](https://developers.openai.com/codex/skills)・[Subagents](https://developers.openai.com/codex/subagents)・[Hooks](https://developers.openai.com/codex/hooks)。
 
-## 終了コード: 2 以外は通る
+## 終了コード: 2 以外では止まらない
 
 | 終了コード | 意味 |
 |---|---|
@@ -12,11 +12,11 @@ hook の終了コードと時間切れの意味を、公式の文書と実測で
 | `2` | 止める。stderr がモデルに渡り、stdout は無視される |
 | その他（`1`、`127` も） | 止めない。注意が出て、そのまま進む |
 
-未定義の変数 1 つで終了コードが 1 になり、検査が通ってしまう。ゲートは、自分が有効だと分かった時点で trap を設定し、0 と 2 以外の終了コードを 2 に変える。
+hook のスクリプトに未定義の変数が 1 つあるだけで終了コードが 1 になり、ターンが止まらずに終わってしまう。ゲートは、自分が有効だと分かった時点で trap を設定し、0 と 2 以外の終了コードを 2 に変える。
 
 `Stop`・`SubagentStop`・`PreToolUse` は止められる。`PostToolUse`・`Notification`・`SessionStart` は止められない。
 
-## 時間切れ: 既定は 600 秒で、切れると通る
+## 時間切れ: 既定は 600 秒で、時間切れの hook はターンを止めない
 
 `command` の既定は 600 秒、`UserPromptSubmit` は 30 秒、`SessionEnd` は全部で 1.5 秒。時間切れになった hook はターンを止めないので、検査が遅いとゲートが働かなくなる。hook の設定に書く時間は、`timeout_total` と最も長い検査の時間を足した値より、どのプロファイルでも長くする。`test-setup.sh` が `profiles/` から計算して確かめる。
 
@@ -49,14 +49,14 @@ codex-cli 0.158.0 で確かめた（2026-09-29）。
 | 前提 | 結果 |
 |---|---|
 | ターンの終わりに `Stop` hook が動く | 動く |
-| 1 ターンで進む試行回数 | 2。止めた時に 1、止めずに終わらせた時に 1 |
-| スラッシュコマンド | 届く。`disable-model-invocation` 付きでも読まれる |
+| 1 ターンで増える試行回数 | 2。止めた時に 1、止めずに終わらせた時に 1 |
+| スラッシュコマンドを受け付ける | 受け付ける。`disable-model-invocation` 付きでも読まれる |
 | `--json-schema` | スキーマは文字列で渡す。パスを渡すと、エラーにならず待ち続ける |
 | `--bare` | hook・スキル・`CLAUDE.md` を読まない。ゲートも動かない |
 
-## 検査の止め方
+## 時間切れになった検査の止め方
 
-検査は自分のプロセスグループで動かし、時間切れの時はグループごと止める。シェルだけを止めると、`pnpm test` が起動した node やコンテナが残り、ポートをつかみ続ける。
+検査は自分のプロセスグループで動かし、時間切れの時はグループごと止める。シェルだけを止めると、`pnpm test` が起動した node やコンテナが残り、ポートを占有し続ける。
 
 ## まだ確かめていないこと
 

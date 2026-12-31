@@ -1,4 +1,4 @@
-# 対象 PR を固定して説明を作る
+# 対象 PR を特定し、本文を書く
 
 ## 依頼された差分を読む
 
@@ -9,7 +9,7 @@ gh pr view "$PR_URL" --json url,number,title,body,baseRefName,baseRefOid,headRef
 gh pr diff "$PR_URL"
 ```
 
-積み PR もその PR の差分を使う。ローカルで再現する時は取得した base・head の SHA で `git diff BASE...HEAD` を使う。フォークを含め、ソースのリンクは変更が存在するリポジトリの head SHA に固定する。別リポジトリの issue や PR は完全な URL か `owner/repo#番号` で示す。
+積み PR でも、その PR 自身の差分を使う。ローカルで再現する時は取得した base・head の SHA で `git diff BASE...HEAD` を使う。フォークを含め、ソースのリンクは変更が存在するリポジトリの head SHA に固定する。別リポジトリの issue や PR は完全な URL か `owner/repo#番号` で示す。
 
 リポジトリの PR テンプレートから必須の記載事項を拾い、既存本文にある判断・確認結果・注意点と一緒に `pr-template.md` の該当する節へ入れる。見出しと順序は `pr-template.md` に従う。リポジトリの言語とチケット規約を引き継ぐ。言語が分からなければ、対象リポジトリのマージ済み PR を確かめる。
 
@@ -30,7 +30,7 @@ gh pr edit "$PR_URL" --body-file "$TMPFILE" --attach ./screen-after.png --attach
 gh pr view "$PR_URL" --json title,body,headRefOid
 ```
 
-private リポジトリの添付は、そのリポジトリを見られる人にだけ表示される。一部の添付が失敗しても本文は更新され、終了コードが 0 以外になるので、読み直して全部の参照が書き換わったことを確かめる。添付を使えない時（GitHub Enterprise Server、書き込み権限が無い）は、画像の場所を利用者に伝え、ブラウザで本文に貼ってもらう。ブラウザの cookie を読んで上げる拡張と、URL を知る誰でも見られる secret gist は使わない。画像を用意できなければ、単独でも判断できる本文を返す。
+private リポジトリの添付は、そのリポジトリを見られる人にだけ表示される。一部の添付が失敗しても本文は更新され、終了コードが 0 以外になるので、読み直して全部の参照が書き換わったことを確かめる。添付を使えない時（GitHub Enterprise Server、書き込み権限が無い）は、画像の場所を利用者に伝え、ブラウザで本文に貼ってもらう。ブラウザの cookie を読んで画像をアップロードする拡張と、URL を知る誰でも見られる secret gist は使わない。画像を用意できなければ、単独でも判断できる本文を返す。
 
 ## 下書きと反映
 

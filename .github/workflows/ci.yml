@@ -34,7 +34,7 @@ jobs:
 
       # `.node-version` が同じメジャーなら、`shell` の両ジョブが同じメジャーで全チェックを済ませている。
       # そのときは高速レーンだけにし、メジャーが離れたら全チェックに戻す（下限を確かめる意味が戻るため）。
-      - name: 対応を謳う最古の node で全チェック
+      - name: 対応する最も古い node で全チェック
         run: |
           node --check scripts/lib/merge-settings.mjs
           if [ "$(cut -d. -f1 .node-version)" = "$(node -p 'process.versions.node.split(".")[0]')" ]; then
@@ -73,7 +73,7 @@ jobs:
 
       # echo ではなく printf。shell によっては JSON 文字列の \n を展開して hook に壊れた JSON を渡し、
       # hook が正しく無視する結果、間違った理由でテストが通ってしまう。
-      - name: hook が両方の形式で応答する
+      - name: lint hook が Claude Code と Cursor の両方の形式で応答する
         run: |
           set -e
           body='{"file_path":"/x/SKILL.md","content":"---\nname: no-description-here\n---\n"}'
@@ -155,7 +155,7 @@ jobs:
           sys.exit(bad)
           PY
 
-      - name: プロファイルが正しく揃っている
+      - name: プロファイルに必須の項目がそろっている
         run: |
           node -e '
             const fs = require("fs");
@@ -182,7 +182,7 @@ jobs:
 
       # 切れた reference のリンクは、スキルを読み込ませたまま指示の半分を黙って失わせる。ツリーの外を指す
       # リンクはさらに悪い。reference/ は指示に従って読まれるので、「メモを読め」が「指す先を何でも読め」になる。
-      - name: シンボリックリンクが解決でき、ツリーの中に留まる
+      - name: シンボリックリンクのリンク先があり、リポジトリの外を指していない
         run: |
           bad=0
           root="$PWD"
@@ -213,7 +213,7 @@ jobs:
       # このプロファイルはこのリポジトリのターンをゲートするので、壊れてもゲートを arm したマシンでしか気付けない。
       # CI で独立に確かめる。常に落ちるプロファイルは切られるので、エージェントが実行してよいチェックが
       # クリーンなチェックアウトで通ることも確かめる。
-      - name: このリポジトリ自身のプロファイルが成り立つ
+      - name: このリポジトリ自身のプロファイルが正しく、そのチェックが通る
         run: |
           node -e '
             const { execSync } = require("child_process");

@@ -1,5 +1,5 @@
 // 機能紹介動画を 1 本のシナリオから作る。
-//   node demo.mjs setup   <scenario.mjs>   依存を ~/.cache/da-demo-video に入れる（初回だけ）
+//   node demo.mjs setup   <scenario.mjs>   依存パッケージを ~/.cache/da-demo-video にインストールする（初回だけ）
 //   node demo.mjs login   <scenario.mjs>   ブラウザ窓を開き、手でログイン → <workdir>/auth.json
 //   node demo.mjs tts     <scenario.mjs>   ナレーション → <workdir>/audio/*.wav
 //   node demo.mjs record  <scenario.mjs>   撮影（cleanup を前後に実行）→ frames/ timeline.json
@@ -35,7 +35,7 @@ const sc = (await import(pathToFileURL(scenarioPath))).default;
 check(sc);
 const W = path.dirname(scenarioPath);
 const p = (...a) => path.join(W, ...a);
-// 壊れたシナリオは撮影を数分走らせてから落ちる。先に形だけ見る
+// 壊れたシナリオは、数分撮影してから失敗する。そうならないよう、先に形だけ検査する
 function check(s) {
   const bad = [];
   try { voicevoxOptions(s); } catch (error) { bad.push(error.message); }

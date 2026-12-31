@@ -70,13 +70,13 @@ run_headless "setup.sh install --dry-run" env HOME="$FAKE" bash "$REPO/scripts/s
 echo
 
 # hook は harness から stdin を読むので、読むこと自体は正当（規則は「*人* を待たない」）。
-# 入力が全く無くても終わること、ペイロードを読めなくてもゲートが閉じたまま失敗することを見る。
+# 入力が全く無くても終わること、ペイロードを読めない時にゲートが通さずに止めることを見る。
 run_headless "lint hook（ペイロードなし）"  bash "$REPO/hooks/dotagents-lint-skill-frontmatter.sh"
 run_headless "gate hook（ペイロードなし）"  env DOTAGENTS_GATE_DIR="$TMP/empty-gate" \
   bash "$REPO/hooks/dotagents-verify-gate.sh"
 
 # ゲートが arm 済みでペイロードが読めなければブロックする。通すと、stdin を閉じたエージェントが
-# ただでターンを終えられる。
+# 何も検査されずにターンを終えられる。
 GATE="$TMP/armed-gate"
 PROFILES="$TMP/profiles"; mkdir -p "$PROFILES"
 SCRATCH="$TMP/scratch"; mkdir -p "$SCRATCH"

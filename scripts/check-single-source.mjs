@@ -2,7 +2,7 @@
 // 同じ決まりが 2 つのファイルに書かれていたら落とす。片方だけ直され、読む順で結論が変わるのを防ぐ。
 //
 // 1. 写し: 別のファイルに、ほぼ同じ文がある。
-// 2. 定義の持ち主: `<!-- dotagents:owns 語句 -->` を書いたファイルだけが、その語句を使える。
+// 2. 定義元: `<!-- dotagents:owns 語句 -->` を書いたファイルだけが、その語句を使える。
 //    しきい値や条件の並びのように、短くて 1 では拾えないものに付ける。
 // 3. 避けられない写し: `<!-- dotagents:copy 名前 -->` を付けた行は、同じ名前の行すべてと一字一句同じにする。
 //    参照先を開く前に要る行（置き場所の解決）と、単独で渡されるエージェント定義だけに使う。
@@ -67,10 +67,10 @@ for (const [j, b] of units.entries()) {
 }
 const owner = new Map()
 for (const { file, at, phrase } of owns) {
-  if (owner.has(phrase)) errors.push(`持ち主が 2 つ: 「${phrase}」 ${owner.get(phrase)} と ${at}`)
+  if (owner.has(phrase)) errors.push(`定義元が 2 つ: 「${phrase}」 ${owner.get(phrase)} と ${at}`)
   owner.set(phrase, at)
   const p = squash(phrase)
-  for (const l of lines) if (l.file !== file && l.text.includes(p)) errors.push(`持ち主の外: 「${phrase}」は ${at} が決める。${l.at} は参照にする`)
+  for (const l of lines) if (l.file !== file && l.text.includes(p)) errors.push(`定義元以外での使用: 「${phrase}」は ${at} で決めている。${l.at} では書かずに ${at} を参照する`)
 }
 
 for (const [name, same] of copies) {
@@ -80,6 +80,6 @@ for (const [name, same] of copies) {
 
 if (errors.length) {
   console.error(errors.join('\n'))
-  console.error(`✗ ${errors.length} 件。決まりは 1 つのファイルに置き、ほかは参照にする`)
+  console.error(`✗ ${errors.length} 件。決まりは 1 つのファイルだけに書き、ほかのファイルからはそこを参照する`)
   process.exitCode = 1 // process.exit() はパイプへの出力を途中で切る
-} else console.log(`✓ ${files.length} ファイルに写しは無く、持ち主を決めた ${owner.size} 個の決まりは 1 か所だけにある`)
+} else console.log(`✓ ${files.length} ファイルに写しは無く、定義元を決めた ${owner.size} 個の決まりは、それぞれ 1 か所だけにある`)

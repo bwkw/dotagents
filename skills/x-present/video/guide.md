@@ -8,7 +8,7 @@
 既定は110〜120秒。ユーザーが指定した尺・デモ数を優先し、短さのために対応内容を断りなく落とさない。関連する複数機能は1本の業務の流れにつなぎ、各変更と価値を説明する。
 操作説明を依頼された場合は詳細モードとし、この尺制限を適用しない。共有会向け短編と詳細動画は別ファイルにする。
 
-触ってよいもの: 作業ディレクトリ（scratchpad を推奨）と、ユーザーが操作してよいと言った画面の設定だけ。
+変更してよいもの: 作業ディレクトリ（scratchpad を推奨）と、ユーザーが操作してよいと言った画面の設定だけ。
 
 ## 実行条件
 
@@ -34,7 +34,7 @@
 
 ## 手順
 
-### Step 1. 材料を集める
+### Step 1. 台本に使う情報を集める
 
 リリース共有では、チケットや仕様から次を拾い、撮影前に台本とシーンごとの予定秒数を作業ディレクトリへ書く。
 
@@ -68,7 +68,7 @@
 node ${CLAUDE_SKILL_DIR}/video/scripts/demo.mjs setup ${CLAUDE_SKILL_DIR}/video/reference/example-scenario.mjs
 ```
 
-依存（playwright・ffmpeg-static）は `~/.cache/da-demo-video`（`DA_DEMO_VIDEO_HOME` で変えられる）に入れる。**スキルのディレクトリには入れない。** リンクで配られるスキルの中身はすべて lint の対象で、依存を置くと検査が落ちる。
+依存（playwright・ffmpeg-static）は `~/.cache/da-demo-video`（`DA_DEMO_VIDEO_HOME` で変えられる）にインストールする。**スキルのディレクトリにはインストールしない。** リンクで配られるスキルの中身はすべて lint の対象で、依存を置くと検査が落ちる。
 
 VOICEVOXを起動してから、動くかどうかを見本（ログイン不要の公開ページ）で確かめる。見本を作業ディレクトリへ写し、`all` を実行する。
 
@@ -97,23 +97,23 @@ node ${CLAUDE_SKILL_DIR}/video/scripts/demo.mjs login <作業ディレクトリ>
 | `h.clickAndClear(loc)` | クリックして枠を消す。**ページが動くクリック**（アンカー・保存・ダイアログの開閉）はこれ |
 | `h.hl(loc か rect)` / `h.hlOff()` | 赤枠で囲む／消す。locatorはズーム・スクロールへ追従し、rectは指定座標に固定 |
 | `h.type(loc, text)` / `h.pick(combobox, name)` | 1 文字ずつ入力／選択肢を開いて選ぶ |
-| `h.zoom(loc, 倍率)` / `h.unzoom()` | 寄る／戻る |
-| `h.sleep(ms)` `h.box(loc)` `h.dur(id)` `h.page` | 待つ・位置・そのシーンの音声の秒数・生の page |
+| `h.zoom(loc, 倍率)` / `h.unzoom()` | 拡大する／元の表示に戻す |
+| `h.sleep(ms)` `h.box(loc)` `h.dur(id)` `h.page` | 待つ／要素の位置を得る／そのシーンの音声の秒数を得る／Playwright の page をそのまま使う |
 
 保存を伴うなら `cleanup(page)` に**撮影で足したものを消す処理**を書く。撮影の前後に走り、失敗した時も後始末が走る。
 中身で探し直せるように、撮影で入力する値は既存のデータと被らないものにする（例: 出力値に専用の文字列）。
 
 ```bash
-node ${CLAUDE_SKILL_DIR}/video/scripts/demo.mjs check <作業ディレクトリ>/scenario.mjs   # 形だけ先に検査
+node ${CLAUDE_SKILL_DIR}/video/scripts/demo.mjs check <作業ディレクトリ>/scenario.mjs   # シナリオの書式だけを先に検査
 ```
 
-### Step 6. 作る
+### Step 6. 動画を生成する
 
 ```bash
 node ${CLAUDE_SKILL_DIR}/video/scripts/demo.mjs all <作業ディレクトリ>/scenario.mjs
 ```
 
-`all` は `tts`（ナレーション）→ `record`（撮影）→ `compose`（書き出し）を順に走らせる。個別にも打てる。ナレーションを変えた時だけ `tts` をやり直せばよい。
+`all` は `tts`（ナレーション）→ `record`（撮影）→ `compose`（書き出し）を順に走らせる。個別にも実行できる。ナレーションを変えた時だけ `tts` をやり直せばよい。
 
 ### Step 7. 完成尺と画面を確かめる
 
@@ -143,6 +143,6 @@ node ${CLAUDE_SKILL_DIR}/video/scripts/demo.mjs all <作業ディレクトリ>/s
 - [ ] `auth.json` が作業ディレクトリの外に出ていない
 - [ ] VOICEVOXのクレジットが動画に表示され、音声の機械検証と聴感の確認状況を分けて報告した
 
-## 次に
+## 次にすること
 
 直す点を聞き、シナリオを直して `record` → `compose` を実行する（ナレーションを変えたなら `tts` も）。

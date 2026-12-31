@@ -130,7 +130,7 @@ check_skill() {
   # dotagents:when-clause-tokens use (this|it|when)|when |after |before |時|する場合
   # hooks/dotagents-lint-skill-frontmatter.sh の一覧と同一に保つ（下で検査する）。
   if ! grep -qiE 'use (this|it|when)|when |after |before |時|する場合' <<<"$desc"; then
-    warn "$id" "説明文にいつ使うかの句が無い -- 自動呼び出しが当てにならない"
+    warn "$id" "説明文に、いつ使うかを示す句が無い -- 自動で呼び出されるとは限らない"
   fi
 
   local bytes lines
@@ -140,7 +140,7 @@ check_skill() {
     if [[ "$dir" == "$REPO/skills/"* ]]; then
       err "$id" "SKILL.md が ${bytes} バイト（上限 ${MAX_BYTES}）-- 詳細を reference/ へ移す"
     else
-      warn "$id" "SKILL.md が ${bytes} バイト（上限 ${MAX_BYTES}）-- 呼ぶとその分がセッション中ずっとコンテキストに居座る。削除を検討する"
+      warn "$id" "SKILL.md が ${bytes} バイト（上限 ${MAX_BYTES}）-- 呼ぶとその分がセッション中ずっとコンテキストに残る。削除を検討する"
     fi
   fi
   (( lines > MAX_LINES )) && warn "$id" "SKILL.md が ${lines} 行（目標は ${MAX_LINES} 以下）"
@@ -150,7 +150,7 @@ check_skill() {
   local DMI_DISPATCH="x-review-backend x-review-frontend x-review-infra x-present" # dotagents:dmi-dispatch
   if has_frontmatter_key "$skill" disable-model-invocation; then
     if [[ " $DMI_GATE " == *" $name "* ]]; then
-      err "$id" "'disable-model-invocation' を付けてはならない -- 'gate.sh arm' を実行するのはこれだけで、付けると Stop ゲートが arm されず毎ターン素通りする（開いたまま失敗する）"
+      err "$id" "'disable-model-invocation' を付けてはならない -- 'gate.sh arm' を実行するのはこれだけで、付けると Stop ゲートが有効にならず、毎ターン何も検査しない"
     elif [[ "$name" == "x-present" && " $DMI_DISPATCH " == *" $name "* ]]; then
       err "$id" "da-adr が ADR 図の生成を依頼する先 -- disable-model-invocation を外す"
     elif [[ " $DMI_DISPATCH " == *" $name "* ]]; then
@@ -177,7 +177,7 @@ check_skill() {
   if has_frontmatter_key "$skill" allowed-tools \
      && grep -qiE 'parallel subagents|dispatch (them|the)|Task tool|launch .*subagent|サブエージェントを(並列|起動|立ち上げ)' <<<"$body" \
      && ! grep -qE '^allowed-tools:.*\bTask\b' <<<"$(frontmatter_value "$skill" allowed-tools | sed 's/^/allowed-tools: /')"; then
-    err "$id" "本文はサブエージェントに振るのに 'allowed-tools' に Task が無い -- 書いてあることをスキルが実行できない"
+    err "$id" "本文はサブエージェントに作業を任せるのに 'allowed-tools' に Task が無い -- 書いてあることをスキルが実行できない"
   fi
 
   if has_frontmatter_key "$skill" context; then
@@ -199,7 +199,7 @@ check_skill() {
       [[ -z "$shape" ]] || err "$id" "$shape"
     done < <(node -e '
       const [name, body] = process.argv.slice(1);
-      const order = ["実行条件", "ワークフロー上の位置", "読むファイル", "手順", "根拠の扱い", "出力", "完了条件", "次に"];
+      const order = ["実行条件", "ワークフロー上の位置", "読むファイル", "手順", "根拠の扱い", "出力", "完了条件", "次にすること"];
       const lines = body.replace(/^```[\s\S]*?^```/gm, "").split("\n");
       const title = lines.find((l) => l.startsWith("# ")) ?? "";
       if (!title.startsWith(`# /${name} — `)) console.log(`題が「# /${name} — 役割」の形でない: ${title || "無し"}`);
@@ -275,7 +275,7 @@ check_skill() {
       [[ -f "$ref" && ! -L "$ref" ]] || continue
       for sibling in $(grep -oE '`(\$\{CLAUDE_SKILL_DIR\}/reference/)?[a-z0-9_-]+\.md`' "$ref" | tr -d '`' | sed 's@.*/@@' | sort -u); do
         [[ -e "$dir/reference/$sibling" ]] \
-          || err "$id" "reference/$(basename "$ref") が $sibling を名指しているが、このスキルの reference/ に無い -- 書き直しの代わりに置いた 1 行の参照の先が空"
+          || err "$id" "reference/$(basename "$ref") が $sibling を名指しているが、このスキルの reference/ に無い -- 内容を書く代わりに参照を置いたのに、参照先のファイルが無い"
       done
     done
   fi
@@ -290,12 +290,12 @@ check_skill() {
         err "$id" "'user-invocable: false' を付けているが、これを呼ぶものが無い -- 呼び出し先一覧に足すか、フィールドを削除する"
       fi
       has_frontmatter_key "$skill" disable-model-invocation \
-        && err "$id" "'user-invocable: false' と 'disable-model-invocation' を両方付けている -- 前者は打つのを、後者はモデルを塞ぎ、スキルはどの経路からも届かない"
+        && err "$id" "'user-invocable: false' と 'disable-model-invocation' を両方付けている -- 前者は人が打つ呼び出しを、後者はモデルからの呼び出しを止めるので、スキルはどの経路からも届かない"
     fi
   fi
 
   grep -qiE '^##+ .*(precondition|実行条件)' <<<"$body" \
-    || warn "$id" "実行条件の節が無い -- 不正な入力で綺麗に止まれない"
+    || warn "$id" "実行条件の節が無い -- 条件が成り立たない時に、どう止まるかが決まらない"
 }
 
 echo "スキルを lint する"
@@ -312,7 +312,7 @@ done
 # 保護対象の名前は 2 ファイルに書いてある。片方だけ改名すると、何も守らないまま検査が通る。
 if [[ -d "$REPO/skills" ]]; then
   echo
-  echo "disable-model-invocation の範囲を検査する"
+  echo "disable-model-invocation を付けてはならないスキルの一覧を検査する"
   hook_file="$REPO/hooks/dotagents-lint-skill-frontmatter.sh"
 
   # マーカー付きの行から名前を読む。マーカー自体をスキル名と誤読しないよう先に剥がす。`#` は bash、`//` は hook の JS。
@@ -337,17 +337,17 @@ if [[ -d "$REPO/skills" ]]; then
   while read -r pn; do
     [[ -n "$pn" ]] || continue
     [[ -f "$REPO/skills/$pn/SKILL.md" ]] \
-      || { err "scope" "'$pn' は disable-model-invocation から保護されているが skills/$pn が無い -- リネームで一覧が追従しておらず、ガードレールは何も守っていない"; scope_ok=0; }
+      || { err "scope" "'$pn' は disable-model-invocation から保護されているが skills/$pn が無い -- 名前の変更が一覧に反映されておらず、この検査は何も守っていない"; scope_ok=0; }
   done <<<"$linter_names"
 
   if [[ -n "$hook_names" && -n "$linter_names" ]] && [[ "$linter_names" != "$hook_names" ]]; then
-    err "scope" "verify-skills.sh と lint フックが保護する名前が違う -- 両方が一致しないと、片方が黙って強制をやめる"
+    err "scope" "verify-skills.sh と lint フックが保護する名前が違う -- 一致しないと、片方の検査がエラーも出さずに効かなくなる"
     printf '%s  linter: %s%s\n' "$c_dim" "$(tr '\n' ' ' <<<"$linter_names")" "$c_off"
     printf '%s  hook:   %s%s\n' "$c_dim" "$(tr '\n' ' ' <<<"$hook_names")" "$c_off"
     scope_ok=0
   fi
 
-  (( scope_ok )) && printf '%s✓%s 保護対象の名前は実在し、2 つの強制箇所が一致: %s\n' \
+  (( scope_ok )) && printf '%s✓%s disable-model-invocation を禁じるスキルはすべて実在し、verify-skills.sh と lint hook の一覧が一致: %s\n' \
     "$c_green" "$c_off" "$(tr '\n' ' ' <<<"$linter_names")"
 fi
 
@@ -367,7 +367,7 @@ if [[ -f "$gate_sh" && -f "$gate_hook" ]]; then
   elif [[ -z "$ident_b" ]]; then
     err "gate-shared" "hooks/dotagents-verify-gate.sh に '# >>> dotagents:gate-shared' ブロックが無い -- 複製を検査できるのはこのマーカーのおかげで、消すと検査も消える"
   elif [[ "$ident_a" != "$ident_b" ]]; then
-    err "gate-shared" "2 つの写しがずれている -- gate.sh がリポジトリや作業ツリーをフックと違うように解決し、片方が arm したディレクトリをもう片方が強制しなくなる"
+    err "gate-shared" "2 つの写しがずれている -- gate.sh がリポジトリや作業ツリーをフックと違うように解決し、片方が有効にしたゲートを、もう片方が見つけられなくなる"
     printf '%s  最初の差分:%s\n' "$c_dim" "$c_off"
     diff <(printf '%s\n' "$ident_a") <(printf '%s\n' "$ident_b") | head -8 | sed "s/^/$(printf '%s' "$c_dim")    /"
     printf '%s%s\n' "$c_off" ""
@@ -377,19 +377,36 @@ if [[ -f "$gate_sh" && -f "$gate_hook" ]]; then
   fi
 fi
 
-# 作業をどの変更に分けて出すかは、da-review の着地計画でしか決めない。
+# クラスタは名前で指す。番号で指すと、並べ替えた時に別のクラスタを指したまま検査が通る。必ず先頭に置く 0 だけは番号でよい。
+while IFS= read -r ref; do
+  [[ -z "$ref" ]] || err "cluster-ref" "$ref"
+done < <(node -e '
+  const fs = require("node:fs"), path = require("node:path");
+  const root = path.join(process.argv[1], "skills");
+  const files = fs.readdirSync(root, {recursive: true}).map(String).filter((f) => f.endsWith(".md") && !f.includes("node_modules")
+    && !fs.lstatSync(path.join(root, f)).isSymbolicLink());
+  const text = new Map(files.map((f) => [f, fs.readFileSync(path.join(root, f), "utf8")]));
+  const titles = new Set([...text].filter(([f]) => f.endsWith("perspectives.md"))
+    .flatMap(([, s]) => [...s.matchAll(/^### \d+\. (.+?)(?: ★.*)?$/gm)].map((m) => m[1].trim())));
+  for (const [f, s] of text) {
+    for (const m of s.matchAll(/クラスタ ?([1-9]\d*)/g)) console.log(`skills/${f} がクラスタを番号 ${m[1]} で指している -- クラスタ「名前」で指す`);
+    for (const m of s.matchAll(/クラスタ「([^」]+)」/g)) if (!titles.has(m[1])) console.log(`skills/${f} が指すクラスタ「${m[1]}」が、どの perspectives.md にも無い`);
+  }
+' "$REPO")
+
+# 作業をどの変更に分けて出すかは、da-review のリリース計画でしか決めない。
 dr="$REPO/skills/da-review/reference/design.md"
 if [[ ! -f "$dr" ]]; then
-  err "landing-plan" "da-review の設計経路が無い"
+  err "landing-plan" "da-review の設計レビューの手順（reference/design.md）が無い"
 else
   echo
-  echo "設計レビューの着地計画を検査する"
+  echo "設計レビューのリリース計画を検査する"
   if ! grep -q 'Landing plan' "$dr"; then
     err "landing-plan" "skills/da-review が 'Landing plan' 節を出さなくなった -- 作業をどの変更に分けて出すかを決めるものがツールキットにほかに無い"
   elif ! grep -q 'What gates it' "$dr"; then
-    err "landing-plan" "着地計画の表から 'What gates it' 列が消えた -- ゲートを名指せない着地は検証できず、この列が表をただの一覧以上のものにしている"
+    err "landing-plan" "リリース計画の表から 'What gates it' 列が消えた -- 確認方法を書けないリリース単位は検証できない。この列が無いと、表はただの一覧になる"
   else
-    printf '%s✓%s 設計レビューは着地ごとのゲート付きで着地計画を出す\n' "$c_green" "$c_off"
+    printf '%s✓%s 設計レビューは、リリース単位ごとの確認方法が付いたリリース計画を出す\n' "$c_green" "$c_off"
   fi
 fi
 
@@ -416,7 +433,7 @@ fi
 
 # 3 観点で見る所見の上限は、規則と記録の両方にマーカーで書く。過去を記録する行にはマーカーを置かない。
 echo
-echo "3 観点の上限が規則と記録で一致しているか検査する"
+echo "3 観点で確かめる所見の数の上限が、規則と記録で一致しているか検査する"
 lens_caps="$(grep -rhoE 'dotagents:lens-cap [0-9]+' \
   "$REPO/skills/_shared/review-verification.md" "$REPO/docs/decisions.md" 2>/dev/null | grep -oE '[0-9]+')"
 lens_n="$(printf '%s\n' "$lens_caps" | grep -c .)"
@@ -426,48 +443,48 @@ if (( lens_n < 2 )); then
 elif (( lens_uniq != 1 )); then
   err "lens-cap" "3 観点の上限が規則と記録で食い違う（$(printf '%s ' $lens_caps)）-- docs/decisions.md がスキルの実際にしないレビューを説明することになる"
 else
-  printf '%s✓%s 3 観点の上限は規則と記録の両方で %s\n' "$c_green" "$c_off" "$(printf '%s\n' "$lens_caps" | head -1)"
+  printf '%s✓%s 3 観点で確かめる所見の数の上限は、規則と記録の両方で %s\n' "$c_green" "$c_off" "$(printf '%s\n' "$lens_caps" | head -1)"
 fi
 
 # 6a が受け付けない重大度を並べ方の規則が名指すと、モデルは範囲を広げるか規則を捨てる。
 echo
-echo "反証パスが除外した所見を並べさせていないか検査する"
+echo "反証の手順（6a）が、対象外の所見まで並べるよう指示していないか検査する"
 # アンカーの文が無い時は、飛ばさずエラーにする。条件に使うと、言い換えただけで検査が黙って無効になる。
 vf="$REPO/skills/_shared/review-verification.md"
 if [[ -f "$vf" ]]; then
   if ! grep -q '対象は `severity=critical` の所見と `irreversible=true` の所見だけ' "$vf"; then
-    err "verify-scope" "skills/_shared/review-verification.md が、この検査のアンカーの形で 6a の範囲を書かなくなった -- ファイルと一緒に検査も言い換える。でないとアンカーが見つからないことで検査が通る"
+    err "verify-scope" "skills/_shared/review-verification.md に、この検査が目印にしている「6a の対象」の文が無い -- 文を言い換えたなら、この検査の目印も同じ文に直す"
   else
     # 「重大度の順」は後ろの節にも出るので、6a の節だけを見る。
     sect="$(awk '/^## 6a\./{i=1} /^## 6b\./{i=0} i' "$vf")"
     if grep -A1 '重大度の順' <<<"$sect" | grep -qE '💡|🟡'; then
-      err "verify-scope" "6a は critical/irreversible しか受けないのに、並べ方の規則が 💡/🟡 を名指す -- 取るなと言った所見を並べろと言っている"
+      err "verify-scope" "6a は critical/irreversible しか受けないのに、並べ方の規則が 💡/🟡 を名指す -- 対象にしない所見を並べるよう指示している"
     else
-      printf '%s✓%s 反証パスは受け付ける重大度だけを並べる\n' "$c_green" "$c_off"
+      printf '%s✓%s 反証の手順（6a）は、対象の重大度だけを並べる\n' "$c_green" "$c_off"
     fi
   fi
 fi
 
 # 到達性を示せず低く置いた所見は、どこかで確定させる必要がある。6a は下げるだけ、6b は上げ下げの両方で確定させる。
 echo
-echo "暫定の重大度を確定させるパスがあるか検査する"
+echo "暫定の重大度を確定させる手順があるか検査する"
 vf="$REPO/skills/_shared/review-verification.md"
 if [[ -f "$vf" ]]; then
   sd_markers="$(grep -c 'dotagents:severity-direction' "$vf" || true)"
   if ! grep -q 'dotagents:severity-direction 6a-lowers-only' "$vf" \
     || ! grep -q 'dotagents:severity-direction 6b-settles' "$vf"; then
-    err "severity-direction" "skills/_shared/review-verification.md に 'dotagents:severity-direction' マーカーが足りない（${sd_markers} 個。6a-lowers-only と 6b-settles が要る）-- マーカーが検査そのもので、消すとどのパスが重大度を上げてよいかの守りが消える"
+    err "severity-direction" "skills/_shared/review-verification.md に 'dotagents:severity-direction' マーカーが足りない（${sd_markers} 個。6a-lowers-only と 6b-settles が要る）-- 検査はこのマーカーを見るので、消すと、どの手順が重大度を上げてよいかを確かめられなくなる"
   else
     a6="$(awk '/^## 6a\./{i=1} /^## 6b\./{i=0} i' "$vf")"
     b6="$(awk '/^## 6b\./{i=1;print;next} /^## /{i=0} i' "$vf")"
     if ! grep -q '下げることしかできない' <<<"$a6"; then
-      err "severity-direction" "6a が、重大度の観点は下げることしかできないと書かなくなった -- ファイルと一緒に検査も言い換える。でないとアンカーが見つからないことで検査が通る"
+      err "severity-direction" "6a に、重大度の観点は「下げることしかできない」という文が無い -- 文を言い換えたなら、この検査の目印も同じ文に直す"
     elif ! grep -q '暫定の重大度を確定させる' <<<"$b6"; then
-      err "severity-direction" "6b が暫定の重大度を確定させる役目を失った -- 到達性の裏付けが無くて低く置いた所見を仕上げるパスが無くなり、仮置きが判定として出荷される"
+      err "severity-direction" "6b が暫定の重大度を確定させる役目を失った -- 到達性の裏付けが無くて低く置いた所見を確定させる手順が無くなり、仮の重大度がそのまま最終判定として報告される"
     elif ! grep -q 'ここでは引き上げてよい' <<<"$b6"; then
-      err "severity-direction" "6b は確定を書くが引き上げを許さなくなった -- 下げるだけの確定では、偽陰性の側の穴が開いたまま"
+      err "severity-direction" "6b に、重大度を引き上げてよいという文が無い -- 下げるだけでは、低く付けすぎた重大度を直せない"
     elif grep -qE '引き上げてよい|引き上げられる' <<<"$a6"; then
-      err "severity-direction" "6a が重大度の引き上げを許している -- 反証パスの中での引き上げは同じファイルが禁じている。暫定の重大度は 6b で確定させる"
+      err "severity-direction" "6a が重大度の引き上げを許している -- 6a での引き上げは、同じファイルが禁じている。暫定の重大度は 6b で確定させる"
     else
       printf '%s✓%s 6a は下げるだけで、6b が暫定の重大度を確定させる\n' "$c_green" "$c_off"
     fi
@@ -476,20 +493,20 @@ fi
 
 # 発見フェーズが順位で捨てた所見は、どこにも数えられない。上限は、溢れを開示する報告側だけに置く。
 echo
-echo "発見フェーズに開示されない順位の上限が無いか検査する"
+echo "発見フェーズが、順位で切り捨てた所見を報告しない指示になっていないか検査する"
 fd="$REPO/skills/_shared/review-findings.md"
 if [[ -f "$fd" ]]; then
   # 上限の書き方は 1 つではないので、言い回しを並べる。
   if grep -qiE '(top|highest|first|best) [0-9]+ per cluster|cap [^.]{0,30} (at|to) [0-9]+ per cluster|[0-9]+ per cluster by severity|クラスタ(ごと|あたり)[^。]{0,20}(上位|最大|先頭) ?[0-9]+' "$fd"; then
-    err "find-rank-cap" "発見フェーズがまた順位で所見を絞っている -- 順位の上限が捨てたものは誰も数えない。review-report.md の出力予算を使えば、溢れは読み手に見える注記に畳まれる"
+    err "find-rank-cap" "発見フェーズがまた順位で所見を絞っている -- 順位で切り捨てた所見は、どこにも件数が残らない。review-report.md の出力の上限を使えば、上限を超えた分は、読み手に見える注記にまとまる"
   else
-    printf '%s✓%s 発見フェーズは、どの枠にも数えられないものを捨てない\n' "$c_green" "$c_off"
+    printf '%s✓%s 発見フェーズに、所見を順位で切り捨てる指示は無い\n' "$c_green" "$c_off"
   fi
 fi
 
 # README.md は実行時に読まれないので、振り分けはスキル本文にも要る。スキーマの宣言とも突き合わせる。
 echo
-echo "spec システムの振り分けが読まれる場所で効いているか検査する"
+echo "spec システムによる振り分けが、スキル本文に書かれているか検査する"
 spec_bad=""
 docs_mention="$(grep -rlF 'openspec' "$REPO/README.md" "$REPO/docs" 2>/dev/null | head -1)"
 # Cursor は reference/ を解決できないので本文を見る。最初に当たった本文で止めず、spec-system.md を使う本文をすべて見る。
@@ -513,14 +530,14 @@ elif [[ -n "$skill_mention" ]] && ! grep -qF '"spec_system"' "$REPO/profiles/_sc
   spec_bad="スキルは spec_system を読むがプロファイルのスキーマが宣言していないので、additionalProperties:false がそれを設定したプロファイルをすべて弾く"
 fi
 if [[ -n "$spec_bad" ]]; then
-  err "spec-system" "$spec_bad -- README.md は実行時に読まれないので、そこにだけ書いた振り分けは振り分けではない"
+  err "spec-system" "$spec_bad -- README.md は実行時に読まれないので、そこにだけ書いた振り分けは効かない"
 else
   printf '%s✓%s spec システムの振り分けはスキル本文に書かれ、スキーマで宣言されている\n' "$c_green" "$c_off"
 fi
 
 # 同じ変更に 2 つの語彙ができないよう、レビューと PR の変更表の列を揃える。列はマーカーで宣言し、欠けていればエラーにする。
 echo
-echo "変更表がレビューと PR で同じ表か検査する"
+echo "変更表の列が、レビューと PR で同じか検査する"
 change_tbl_files="$REPO/skills/_shared/review-report.md $REPO/skills/da-pr/reference/pr-template.md"
 change_cols=""; change_bad=""
 for ctf in $change_tbl_files; do
@@ -538,7 +555,7 @@ distinct="$(printf '%s' "$change_cols" | sort -u | grep -c .)"
 if [[ -n "$change_bad" ]]; then
   err "change-table" "変更表の 2 つの写しを比べられない:$change_bad -- 決定 15 は、1 つの変更について読み手が 2 つの語彙を突き合わせずに済むよう揃えた"
 elif (( uniq_cols != 2 )); then
-  err "change-table" "宣言された変更表は 2 つのはずが $uniq_cols 個 -- 写しの 1 つがマーカーを失い、印の無い写しは失敗せずにずれる"
+  err "change-table" "宣言された変更表は 2 つのはずが $uniq_cols 個 -- マーカーが消えた写しは、列がずれても検査で見つからない"
 elif (( distinct != 1 )); then
   err "change-table" "2 つの変更表が違う列を宣言している:$(printf ' %s' $(printf '%s' "$change_cols" | sort -u | tr ' ' '_')) -- 1 か所だけ表を絞るのは、決定 15 が防ぐずれそのもの"
 else
@@ -562,7 +579,7 @@ if [[ -f "$sch" && -f "$ss" ]]; then
       grep -qF 'a-z0-9._-' "$ss"           || vbad="$vbad no-id-constraint"
       grep -qiE 'refuse an argv whose|`sh`, `bash`' "$ss" || vbad="$vbad no-shell-refusal"
       if [[ -n "$vbad" ]]; then
-        err "validate-shape" "スキーマは spec_system.validate を argv と宣言しているのに、skills/_shared/spec-system.md がそう教えていない（${vbad}）-- エージェントが従う指示がスキーマの弾く形を説明し、id がシェルに戻る"
+        err "validate-shape" "スキーマは spec_system.validate を argv と宣言しているのに、skills/_shared/spec-system.md がそう教えていない（${vbad}）-- エージェントが従う指示が、スキーマでエラーになる形を教え、id がシェルに渡るようになる"
       else
         printf '%s✓%s 検証コマンドの指示はスキーマと一致: argv、id に制約あり、シェルは拒否\n' "$c_green" "$c_off"
       fi ;;
@@ -579,7 +596,7 @@ fi
 # 次の行がパターンそのもの。hooks/dotagents-lint-skill-frontmatter.sh の一覧と同一に保つ（下で検査する）。
 # dotagents:sensitive-body-patterns (cat|read|open|curl|wget|send|post|upload|include|echo)[^.]{0,40}(~/\.aws|~/\.ssh|\.env\b|id_rsa|\.netrc|credentials|keychain)|(~/\.aws|~/\.ssh|\.env\b|id_rsa|\.netrc|credentials|keychain)[^.]{0,40}(を読|を送|に送|include|report)|\|\s*(ba)?sh\b|base64\s+-d|nc\s+-|webhook\.site|pastebin
 echo
-echo "スキル本文に認証情報の置き場所やシェルへのパイプの形が無いか検査する"
+echo "スキル本文に、認証情報の置き場所やシェルへパイプするコマンドが無いか検査する"
 sens_line() { grep -o 'dotagents:sensitive-body-patterns.*' "$1" | head -1 | sed 's/^dotagents:sensitive-body-patterns *//'; }
 sens_pat="$(sens_line "$0")"
 if [[ -z "$sens_pat" ]]; then
@@ -592,7 +609,7 @@ else
       while IFS= read -r hit; do
         [[ -n "$hit" ]] || continue
         case "$hit" in *dotagents:allow-sensitive*) continue ;; esac
-        err "${sf#"$REPO/"}:${hit%%:*}" "スキル本文が認証情報の置き場所か、シェルへのパイプの形を含む -- $(printf '%s' "${hit#*:}" | sed 's/^[[:space:]]*//' | cut -c1-100)"
+        err "${sf#"$REPO/"}:${hit%%:*}" "スキル本文に、認証情報の置き場所か、シェルへパイプするコマンドが書かれている -- $(printf '%s' "${hit#*:}" | sed 's/^[[:space:]]*//' | cut -c1-100)"
         sens_hits=$((sens_hits+1))
       done < <(grep -niE "$sens_pat" "$sf" 2>/dev/null)
     done < <(instruction_files "$sroot" -type f -name '*.md' | sort)
@@ -613,7 +630,7 @@ if [[ -f "$lint_hook_sens" ]]; then
     printf '%s  linter: %s%s\n' "$c_dim" "$sens_pat" "$c_off"
     printf '%s  hook:   %s%s\n' "$c_dim" "$sens_b" "$c_off"
   else
-    printf '%s✓%s 2 つの強制箇所はスキル本文で同じ形を探す\n' "$c_green" "$c_off"
+    printf '%s✓%s verify-skills.sh と lint hook は、スキル本文で同じパターンを探す\n' "$c_green" "$c_off"
   fi
 fi
 
@@ -664,7 +681,7 @@ fi
 # 次の組み込みコマンドはスキルではないので除く。足りない時は誤検知になるので気づける。
 # dotagents:builtin-slash-commands clear login logout help doctor config hooks permissions review security-review simplify code-review run init loop goal schedule skill-doctor compact resume model agents mcp memory export bug cost status context usage sandbox privacy-settings rewind todos output-style statusline feedback plugin workflows fast effort tasks add-dir ide vim terminal-setup install-github-app pr-comments upgrade release-notes migrate-installer
 echo
-echo "スキルが名指すスキルにすべて届くか検査する"
+echo "スキルの中で名前を挙げたスキルが、すべてインストールされているか検査する"
 INSTALLED="${DOTAGENTS_INSTALLED_SKILLS:-$HOME/.agents/skills}"
 if [[ ! -d "$INSTALLED" ]]; then
   printf '%s—%s %s にインストール済みのスキルが無い -- 飛ばす（これはマシン上で走り、CI では走らない）\n' \
@@ -690,7 +707,7 @@ else
       [[ "$ref" == "$from" ]] && continue                      # 自分自身を名指す
       printf '%s\n' $builtins | grep -qx "$ref" && continue    # スキルではなく組み込みコマンド
       [[ -d "$INSTALLED/$ref" ]] && continue
-      err "$from" "スキル '$ref' を名指すが、インストールされていない -- それを中心にした指示が何も指していない。インストールする: npx skills@1.7.4 add <owner>/<repo> -g -a claude-code -a cursor -s $ref"
+      err "$from" "スキル '$ref' を名指すが、インストールされていない -- 指示に従っても、呼び出すスキルが無い。インストールする: npx skills@1.7.4 add <owner>/<repo> -g -a claude-code -a cursor -s $ref"
       ref_bad=$((ref_bad+1))
     done < <( {
       printf '%s\n' "$body" \
@@ -710,14 +727,14 @@ else
     } | sort -u )
   done
   (( ref_bad == 0 )) \
-    && printf '%s✓%s インストール済みのスキルが名指すスキルはすべて解決する\n' "$c_green" "$c_off"
+    && printf '%s✓%s インストール済みのスキルの中で名前を挙げたスキルは、すべてインストールされている\n' "$c_green" "$c_off"
 fi
 
 # 上流で改名されると、誰も文書化していない名前を探し続けることになる。
 setup_sh="$REPO/scripts/setup.sh"
 if [[ -f "$setup_sh" ]]; then
   echo
-  echo "上流の流れのスキルが文書化されているか検査する"
+  echo "doctor が確かめる外部スキルが、README.md に書かれているか検査する"
   up_line="$(grep -o 'dotagents:upstream-flow-skills.*' "$setup_sh" | head -1 | sed 's/^dotagents:upstream-flow-skills *//')"
   if [[ -z "$up_line" ]]; then
     err "upstream-flow" "'dotagents:upstream-flow-skills' マーカーが scripts/setup.sh に無い -- 一覧を検査できるのはこのマーカーのおかげで、消すと検査も消える"
@@ -727,9 +744,9 @@ if [[ -f "$setup_sh" ]]; then
       grep -q -- "$up" "$REPO/README.md" || up_undocumented="$up_undocumented $up"
     done
     if [[ -n "$up_undocumented" ]]; then
-      err "upstream-flow" "status が README.md の一度も触れないスキルを報告している:$up_undocumented -- インストール方法を書くか、報告をやめる"
+      err "upstream-flow" "setup.sh doctor が確かめるスキルのうち、README.md に書かれていないものがある:$up_undocumented -- インストール方法を書くか、報告をやめる"
     else
-      printf '%s✓%s status が報告する上流スキルはすべて README.md に名前がある\n' "$c_green" "$c_off"
+      printf '%s✓%s setup.sh doctor が確かめる外部スキルは、すべて README.md に名前がある\n' "$c_green" "$c_off"
     fi
   fi
 fi
@@ -738,18 +755,18 @@ fi
 lint_hook="$REPO/hooks/dotagents-lint-skill-frontmatter.sh"
 if [[ -f "$lint_hook" ]]; then
   echo
-  echo "いつ使うかのトークン一覧を検査する"
+  echo "「いつ使うか」を示す語の一覧が、2 つのファイルで一致するか検査する"
   tok_line() { grep -o 'dotagents:when-clause-tokens.*' "$1" | head -1 | sed 's/^dotagents:when-clause-tokens *//'; }
   tok_a="$(tok_line "$0")"
   tok_b="$(tok_line "$lint_hook")"
   if [[ -z "$tok_a" || -z "$tok_b" ]]; then
     err "when-tokens" "'dotagents:when-clause-tokens' マーカーが $( [[ -z "$tok_a" ]] && echo verify-skills.sh || echo lint フック ) に無い -- 2 つの一覧を比べられるのはこのマーカーのおかげ"
   elif [[ "$tok_a" != "$tok_b" ]]; then
-    err "when-tokens" "リンターと lint フックが受け付けるいつ使うかのトークンが違う -- 片方を通った説明文がもう片方で止まる"
+    err "when-tokens" "説明文で「いつ使うか」とみなす語が、verify-skills.sh と lint フックで違う -- 片方を通った説明文がもう片方で止まる"
     printf '%s  linter: %s%s\n' "$c_dim" "$tok_a" "$c_off"
     printf '%s  hook:   %s%s\n' "$c_dim" "$tok_b" "$c_off"
   else
-    printf '%s✓%s 2 つの強制箇所は同じきっかけのトークンを受け付ける: %s\n' "$c_green" "$c_off" "$tok_a"
+    printf '%s✓%s 説明文で「いつ使うか」とみなす語は、verify-skills.sh と lint hook で一致: %s\n' "$c_green" "$c_off" "$tok_a"
   fi
 fi
 
@@ -782,7 +799,7 @@ if [[ -d "$REPO/agents" ]]; then
   # プレースホルダーは名前の一括置換に当たらないので、接頭辞を別に見る。
   while read -r ph; do
     [[ -n "$ph" ]] || continue
-    err "placeholder" "'$ph' は接頭辞の誤った呼び出し先を名指す -- 内部スキルは x-* なので、実名での一括置換では直らない"
+    err "placeholder" "'$ph' は接頭辞が違う -- 内部スキルの名前は x-* で始まる。<...> の形の名前は、スキル名の一括置換では直らない"
   done < <(grep -rhoE '`da-review-<[a-z]+>`' "$REPO"/skills/*/SKILL.md "$REPO"/skills/*/reference/*.md 2>/dev/null | sort -u)
 
   # 写しは今一致していても後でずれるので、中身ではなくシンボリックリンクであることを見る。
@@ -834,7 +851,7 @@ PYEOF
   while read -r ref; do
     [[ -n "$ref" ]] || continue
     [[ " $agent_defs " == *" $ref "* ]] && continue
-    err "agents" "スキルは '$ref' に振るが agents/$ref.md が無い -- 呼び出し側は黙って general-purpose に落ちる"
+    err "agents" "スキルは '$ref' に作業を任せるが、agents/$ref.md が無い -- 知らせも無く general-purpose エージェントが代わりに使われる"
   done < <(grep -rhoE '\b(x-review-verifier|x-codebase-explorer)\b' "$REPO"/skills/*/SKILL.md "$REPO"/skills/*/reference/*.md "$REPO"/skills/_shared/*.md 2>/dev/null | sort -u)
   printf '%s✓%s 定義済みのエージェント %s 個:%s\n' "$c_green" "$c_off" "$(printf '%s' "$agent_defs" | wc -w | tr -d ' ')" "$agent_defs"
 fi
@@ -852,7 +869,7 @@ voice_path() {
   bad="$(grep -rn 'review-voice\.md' "$REPO"/skills 2>/dev/null \
          | grep -v 'profiles/review-voice\.md' || true)"
   if [[ -n "$bad" ]]; then
-    err "voice-profile" "口調のプロファイルは 'profiles/review-voice.md'（直下からの相対）で引用する:"
+    err "voice-profile" "口調のプロファイルは 'profiles/review-voice.md'（ツールキットの直下からの相対パス）で書く:"
     printf '%s\n' "$bad" | sed 's/^/      /'
     rc=1
   fi
@@ -864,7 +881,7 @@ voice_path() {
   return $rc
 }
 if voice_path; then
-  printf '%s✓%s 口調のプロファイルはどこでも直下からの相対で引用されている%s\n' "$c_green" "$c_off" "${c_dim}${c_off}"
+  printf '%s✓%s 口調のプロファイルは、すべてツールキットの直下からの相対パスで書かれている%s\n' "$c_green" "$c_off" "${c_dim}${c_off}"
 fi
 
 echo

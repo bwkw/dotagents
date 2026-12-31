@@ -5,7 +5,7 @@
 // Codex が必須とするのは name・description・developer_instructions。`model` は書かない（不変条件 10:
 // 書くとセッションで選んだモデルを黙って上書きする）。`readonly: true` は sandbox_mode = "read-only" に写す。
 // 文字列は JSON.stringify で出す。JSON の文字列は TOML の basic string としてそのまま有効。
-// 先頭行のマーカーが「こちらの生成物」の目印で、setup.sh の刈り取りと uninstall はこれを見て消す。
+// 先頭行のマーカーは dotagents が生成した印で、setup.sh の install と uninstall は、これがあるファイルだけを消す。
 import fs from "node:fs";
 
 const src = process.argv[2];
@@ -18,7 +18,7 @@ const name = field("name"), description = field("description");
 if (!name || !description) { console.error(`${src}: name か description が無い`); process.exit(1); }
 
 const out = [
-  `# dotagents:generated -- ${src} から setup.sh が生成。ここを直さず元の .md を直して install する`,
+  `# dotagents:generated -- ${src} から setup.sh が生成。このファイルは直さず、元の .md を直して scripts/setup.sh install を実行する`,
   `name = ${JSON.stringify(name)}`,
   `description = ${JSON.stringify(description)}`,
 ];

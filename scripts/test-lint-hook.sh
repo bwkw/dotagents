@@ -82,10 +82,10 @@ reason() { payload "$1" claude "---" "name: $1" "description: Use when testing."
       process.stdout.write(j.hookSpecificOutput?.permissionDecisionReason ?? "");}catch{}})'; }
 
 grep -q '開いたままになる' <<<"$(reason da-verify)" \
-  && ok "verify: 理由がゲートが開いたままになると述べる" \
+  && ok "da-verify: 拒否の理由に、ゲートが開いたままになると書かれている" \
   || bad "verify: 理由が開いたままになることに触れていない"
 grep -q '何もレビューしない' <<<"$(reason x-review-backend)" \
-  && ok "x-review-backend: 理由がその層をレビュー済みと報告されると述べる" \
+  && ok "x-review-backend: 拒否の理由に、レビューしないまま、その層をレビュー済みと報告することが書かれている" \
   || bad "x-review-backend: 理由が何が壊れるかを述べていない"
 
 echo
@@ -132,7 +132,7 @@ got="$(node -e 'process.stdout.write(JSON.stringify({hook_event_name:"PreToolUse
 [[ "$got" == "allow" ]] && ok "SKILL.md 以外のパスには触れない" || bad "SKILL.md 以外のパス -> $got"
 
 got="$(node -e 'process.stdout.write("not json")' | bash "$HOOK" 2>/dev/null | decision)"
-[[ "$got" == "allow" ]] && ok "読めない入力は開いたまま通す（この hook は検査だけ）" \
+[[ "$got" == "allow" ]] && ok "読めない入力は、止めずに通す（この hook は検査だけ）" \
                         || bad "読めない入力 -> $got"
 
 echo
@@ -234,7 +234,7 @@ grep -q '^! skills/probe-routes:.*orphan.md' <<<"$refout" \
 grep -q '^✗ skills/probe-routes:.*lost.md' <<<"$refout" \
   && ok "手順から指す欠落資料も検出する" || bad "手順から指す欠落資料を見落とした"
 
-echo "verify-skills.sh: 保護対象の名前ごとに 2 つの強制箇所を突き合わせる"
+echo "verify-skills.sh: disable-model-invocation を禁じるスキルの一覧を、lint hook と突き合わせる"
 
 # 片側を壊して失敗を要求することで断言する。失敗しえない突き合わせは、防ぐべきものそのもの。
 SCOPE="$(mktemp -d "${TMPDIR:-/tmp}/dotagents-scope-test.XXXXXX")" || { echo "mktemp に失敗した"; exit 1; }
@@ -260,7 +260,7 @@ grep -q '^✗ scope:' <<<"$base" \
   && bad "手を加えていないコピーがすでに食い違う: $(grep '^✗ scope:' <<<"$base" | head -1)" \
   || ok "手を加えていないコピーは保護対象の名前で一致する"
 for n in da-verify x-review-backend x-review-frontend x-review-infra x-present; do
-  grep -q "2 つの強制箇所が一致.*$n" <<<"$base" \
+  grep -q "lint hook の一覧が一致.*$n" <<<"$base" \
     && ok "   '$n' が一致の行に出る" \
     || bad "   '$n' は保護対象なのに突き合わせに出てこない"
 done
@@ -300,6 +300,21 @@ shape_problems() { # <題> <節...> -- 報告された件数を返す
 rm -r "$SCOPE/skills/da-shape"
 
 echo
+echo "スキル本文: 観点クラスタへの参照"
+cluster_problems() { # <本文の行> -- 報告された件数を返す
+  mkdir -p "$SCOPE/skills/x-review-probe/reference"
+  printf '%s\n' '### 0. 設計の妥当性' '### 1. 依存とライセンス' "$1" > "$SCOPE/skills/x-review-probe/reference/perspectives.md"
+  bash "$SCOPE/scripts/verify-skills.sh" 2>&1 | sed $'s/\033\\[[0-9;]*m//g' | grep -cE '^✗ cluster-ref:'
+}
+[[ "$(cluster_problems '供給元はクラスタ「依存とライセンス」。一段上の問いはクラスタ 0')" == 0 ]] \
+  && ok "実在するクラスタ名とクラスタ 0 は通る" || bad "正しいクラスタの参照を報告した"
+[[ "$(cluster_problems '供給元はクラスタ 1')" == 1 ]] \
+  && ok "番号での参照を報告する（並べ替えると別のクラスタを指す）" || bad "番号での参照を見落とした"
+[[ "$(cluster_problems '供給元はクラスタ「無い名前」')" == 1 ]] \
+  && ok "実在しないクラスタ名を報告する" || bad "実在しないクラスタ名を見落とした"
+rm -r "$SCOPE/skills/x-review-probe"
+
+echo
 echo "スキル本文: 認証情報の置き場所とシェルへのパイプ"
 
 # hook は検査だけなので、こうした本文は報告して allow する。どの SKILL.md にも効くので、本当に
@@ -332,7 +347,7 @@ body_probe "普通の本文は何も言われない"                   allow "" 
 # 抜け道が効かないと、誤検知を越える手段が検査の削除しか無くなる。
 body_probe "抜け道で指摘が消える"                         allow ""                   "Read $cred. dotagents:allow-sensitive: provisions credentials"
 
-# ...と、閉じて失敗する側。verify-skills.sh はパスを取るので fixture に向けられる。
+# 次は、見つけたら失敗にする側。verify-skills.sh はパスを取るので fixture に向けられる。
 FIX="$(mktemp -d "${TMPDIR:-/tmp}/dotagents-body.XXXXXX")"
 mkdir -p "$FIX/skills/evil"
 { printf -- '---\nname: evil\ndescription: Use when testing this.\n---\n\n'

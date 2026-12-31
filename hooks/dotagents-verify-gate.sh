@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stop hook。リポジトリ自身のチェックが失敗している間、ターンを終わらせない。
 #
-# ~/.claude/.dotagents-gate/<slug>/ACTIVE が無ければ何もしない。作るのは /da-verify（手動）と編集後の hook
+# 番兵（~/.claude/.dotagents-gate/<slug>/ACTIVE）が無ければ何もしない。作るのは /da-verify（手動）と編集後の hook
 # （自動。隣に AUTO を置く）。常時有効にすると、質問だけのセッションでも毎回テストが走る。
 #
 #   Claude Code・Codex  exit 2 だけがターンを止め、stderr がエージェントに渡る。exit 1 では止まらない。
@@ -143,9 +143,9 @@ gate_expire() { # <armed-dir> <idle-seconds>
   ttl="$(gate_ttl_seconds)"
   [[ -n "$root" ]] && printf '%s' "$root" > "$d/ROOT" 2>/dev/null
   gate_write_verdict "$d" expired - 0 - - - \
-"アイドル $(( idle / 3600 ))h のため回収（ttl $(( ttl / 3600 ))h）。ゲートを掛けたセッションが、
-解除せずに終わった。この verdict は何も検査していない。ゲートが止めるのをやめたことだけを
-記録しており、作業が検証済みだとは言っていない。"
+"最後のターンから $(( idle / 3600 ))h 経ったので、ゲートを自動で無効にした（期限 $(( ttl / 3600 ))h）。
+ゲートを有効にしたセッションが、無効にせずに終わった。この記録はチェックの結果ではなく、
+ゲートが止めるのをやめたことだけを示す。作業が検証済みという意味ではない。"
   rm -f "$d/ACTIVE" "$d/AUTO" "$d/BASE"
   printf '%s' "$root"
 }
@@ -168,7 +168,7 @@ if (( ${#active[@]} == 0 )) && (( GATE_DRY )); then
   # dry 実行は、番兵が無くてもチェックを動かす。
   :
 elif (( ${#active[@]} == 0 )); then
-  trace "?" "$PWD" "呼ばれたが何も掛かっていない。通した"
+  trace "?" "$PWD" "呼ばれたが、有効なゲートが無いので通した"
   exit 0
 fi
 
@@ -177,8 +177,8 @@ if [[ "$GATE_NODE_MISSING" == "1" ]]; then
   {
     echo "[dotagents] 検証ゲートには node が要るが、PATH に見つからない。何も検査できない。"
     echo
-    echo "ゲートは掛かっているが、node が無いとこの hook はどのリポジトリのゲートかさえ判定できない。"
-    echo "作業ではなくゲートの環境の不具合。エージェントの PATH を直すか、ゲートを外すこと。"
+    echo "有効なゲートはあるが、node が無いとこの hook はどのリポジトリのゲートかさえ判定できない。"
+    echo "作業の内容ではなく、ゲートを動かす環境の不具合。エージェントの PATH を直すか、ゲートを無効にすること。"
     echo "通過とみなさないこと。"
   } >&2
   exit 2
@@ -211,8 +211,8 @@ gate_on_exit() {
       echo "[dotagents] 検証ゲートが想定外に終了した（status ${code}）。このリポジトリのチェックが"
       echo "通るかは分からない。"
       echo
-      echo "作業ではなくゲートの不具合。ただし止められるのは exit 2 だけで、他の status なら何も"
-      echo "検査しないままターンが終わっていた。通過とみなさず、ゲートが壊れたと報告すること${slug_dir:+。または $slug_dir のゲートを外すこと}。"
+      echo "作業の内容ではなく、ゲートの不具合。ただし止められるのは exit 2 だけで、他の status なら何も"
+      echo "検査しないままターンが終わっていた。通過とみなさず、ゲートが壊れたと報告すること${slug_dir:+。または $slug_dir のゲートを無効にすること}。"
     } >&2
     exit 2
   fi
@@ -283,11 +283,11 @@ fi
 # $2 はチェックの ID が決まる前にも渡すので、グローバルから読まず引数で受ける。
 emit_cursor_followup() { # $1 = メッセージ, $2 = 何が赤か（トレース用）
   if [[ "$loop_count" -ge 3 ]]; then
-    trace "$agent" "$cwd" "loop_count=$loop_count で注入をやめた（${2:-ゲート} が赤のまま）"
+    trace "$agent" "$cwd" "loop_count=$loop_count なので、メッセージを送るのをやめた（${2:-ゲート} は失敗したまま）"
     printf '%s' '{}'
     exit 0
   fi
-  trace "$agent" "$cwd" "フォローアップを注入した（${2:-ゲート} が赤。Cursor では止められない）"
+  trace "$agent" "$cwd" "作業を続けるよう促すメッセージを送った（${2:-ゲート} が失敗。Cursor では止められない）"
   # ユーザーのメッセージとして送られるので、hook の発言だと明記する。
   {
     echo "[dotagents] 検証ゲートからの自動メッセージ。これはユーザーが書いたものではなく、"
@@ -310,12 +310,12 @@ block() {
   fi
   # エージェントはターンを終えないとユーザーに届かない。止め続けると閉じ込めるので、再入時は赤のまま制御を返す。
   if [[ "$stop_active" == "1" ]]; then
-    trace "$agent" "$cwd" "RELEASED: $_what が赤のまま、チェック失敗中に制御を返した"
+    trace "$agent" "$cwd" "RELEASED: $_what が失敗したまま、ターンの終了を許可した"
     {
       printf '[dotagents] %s\n' "$1"
       echo
-      echo "ユーザーに届けられるよう、このターンはゲートを開ける。上のチェックはまだ失敗している。"
-      echo "番兵は掛かったまま。何が赤で、何が必要かをはっきり伝えること。"
+      echo "ユーザーに報告できるよう、このターンは終了を許可する。上のチェックはまだ失敗している。"
+      echo "ゲートは有効なまま。どのチェックが失敗していて、何が必要かをはっきり伝えること。"
       echo "これは hook の発言で、ユーザーの発言ではない。"
     } >&2
     exit 0
@@ -414,7 +414,7 @@ if [[ -z "$slug_dir" && "$session" != "-" ]]; then
     slug_dir="$(dirname "$_sentinel")"
     gate_repo_root="$(cat "$_sentinel" 2>/dev/null)"
     cwd="$gate_repo_root"
-    trace "$agent" "$cwd" "このセッションが編集した番兵からリポジトリを決めた"
+    trace "$agent" "$cwd" "このセッションの編集で有効になったゲートから、リポジトリを決めた"
     break
   done
 fi
@@ -424,15 +424,15 @@ if [[ -z "$slug_dir" && "$cwd_known" == "0" && ${#active[@]} -eq 1 ]]; then
   slug_dir="$(dirname "${active[0]}")"
   gate_repo_root="$(cat "${active[0]}" 2>/dev/null)"
   cwd="$gate_repo_root"
-  trace "$agent" "$cwd" "唯一掛かっている番兵からリポジトリを推定した"
+  trace "$agent" "$cwd" "有効なゲートが 1 つだけなので、そこからリポジトリを推定した"
 fi
 
 # 推測すると、一方を検査して他方について報告しうるので止める。
 if [[ -z "$slug_dir" && "$cwd_known" == "0" && ${#active[@]} -gt 1 ]]; then
   block "検証ゲートは、このターンがどのリポジトリについてのものか判定できなかった。
 
-このエージェントは作業ディレクトリを報告せず、${#active[@]} 個のリポジトリにゲートが掛かっている。
-作業していないものを 'scripts/gate.sh disarm' で外し、答えを 1 つにすること。何も検査していない。
+このエージェントは作業ディレクトリを報告せず、${#active[@]} 個のリポジトリでゲートが有効になっている。
+作業していないリポジトリのゲートを 'scripts/gate.sh disarm' で無効にし、1 つだけ残すこと。何も検査していない。
 通過とみなさないこと。"
 fi
 
@@ -450,8 +450,8 @@ for _sentinel in ${all_active[@]+"${all_active[@]}"}; do
   fi
   if (( _idle > _ttl )); then
     _root="$(gate_expire "$_d" "$_idle")"
-    trace "$agent" "$cwd" "expired ${_root:-$_d}（アイドル $(( _idle / 3600 ))h、ttl $(( _ttl / 3600 ))h）"
-    gate_log_verdict "${_root:-$_d}" expired "アイドル $(( _idle / 3600 ))h、$gate_repo_root のターン終了時に回収"
+    trace "$agent" "$cwd" "expired ${_root:-$_d}（最後のターンから $(( _idle / 3600 ))h、期限 $(( _ttl / 3600 ))h）"
+    gate_log_verdict "${_root:-$_d}" expired "最後のターンから $(( _idle / 3600 ))h 経ったので、$gate_repo_root のターン終了時に無効にした"
   fi
 done
 
@@ -459,27 +459,27 @@ done
 
 # dry 実行はゲートを掛ける前の確認にも使うので、番兵が無くても続ける。
 if [[ -z "$slug_dir" ]] && ! (( GATE_DRY )); then
-  pass "他所で掛かっており、$gate_repo_root 向けではない"
+  pass "有効なゲートは別のリポジトリのもので、$gate_repo_root のものではない"
 fi
 
 # Claude Code は Stop hook をサブエージェントの完了でも呼ぶ。止めると、レビュー役がテストの赤で終われず、
 # 試行回数も減る。
 if [[ "$is_subagent" == "1" ]]; then
-  pass "subagent が完了した（${agent_type}）。ゲートが掛かるのはターンで、subagent ではない"
+  pass "subagent が完了した（${agent_type}）。ゲートが止めるのはターンの終了で、subagent の完了は止めない"
 fi
 
 # このリポジトリに掛かっているので、ここから先の誤動作は通さず止める。
 if [[ "$GATE_NODE_MISSING" == "1" ]]; then
   block "検証ゲートには node が要るが、PATH に見つからない。何も検査できない。
 
-作業ではなくゲートの環境の不具合。エージェントの PATH を直すか、$slug_dir のゲートを外すこと。
+作業の内容ではなく、ゲートを動かす環境の不具合。エージェントの PATH を直すか、$slug_dir のゲートを無効にすること。
 通過とみなさないこと。"
 fi
 if [[ -z "$PROFILES" || ! -d "$PROFILES" ]]; then
   block "検証ゲートがプロファイルのディレクトリを見つけられない（探した場所: ${PROFILES:-<unset>}）。
 
 dotagents のチェックアウトが移動したのかもしれない。scripts/setup.sh install を再実行するか、
-$slug_dir のゲートを外すこと。通過とみなさないこと。"
+$slug_dir のゲートを無効にすること。通過とみなさないこと。"
 fi
 # カウンタは作業ツリーごとに持つ。番兵の無い dry 実行には、読み書きする状態が無い。
 state_dir=""
@@ -543,11 +543,11 @@ profile="$(node -e '
 case "$profile" in
   ERR:unreadable)
     block "検証ゲートが $PROFILES を読めず、何も検査できない。
-作業ではなくゲートの不具合。通過とみなさないこと。" ;;
+作業の内容ではなく、ゲートの不具合。通過とみなさないこと。" ;;
   ERR:broken:*)
     block "次のプロファイルが正しい JSON ではなく、どれかがこのリポジトリに当てはまるか判定できない: ${profile#ERR:broken:}
 
-$PROFILES の JSON を直すか、$slug_dir のゲートを外すこと。通過とみなさないこと。" ;;
+$PROFILES の JSON を直すか、$slug_dir のゲートを無効にすること。通過とみなさないこと。" ;;
 esac
 
 # 推測したコマンドで止めると、ユーザーがゲートを無視するようになる。
@@ -565,7 +565,7 @@ work="$(mktemp "${TMPDIR:-/tmp}/dotagents-gate.XXXXXX" 2>/dev/null)"
 if [[ -z "$work" || ! -f "$work" ]]; then
   block "検証ゲートが作業用ファイルを作れず、何も検査できない。
 
-作業ではなくゲート自体の不具合。続ける前に直すか、$slug_dir の番兵を外すこと。
+作業の内容ではなく、ゲート自体の不具合。続ける前に直すか、$slug_dir のゲートを無効にすること。
 通過とみなさないこと。"
 fi
 # ここで新しく `trap ... EXIT` を書くと上のクラッシュ対策を置き換えるので、同じハンドラに登録する。
@@ -771,11 +771,11 @@ while IFS=$'\t' read -r id secs mutates pathspec cmd; do
   _forbidden="$(forbidden_hit "$cmd" || true)"
   if [[ -n "$_forbidden" ]]; then
     { printf '%s\n%s\n%s\n' "$id" "$cmd" "forbidden"
-      printf '%s' "このリポジトリが禁じている。プロファイルの 'forbidden' に \"$_forbidden\" があり、
+      printf '%s' "このコマンドは、このリポジトリで禁じられている。プロファイルの 'forbidden' に \"$_forbidden\" があり、
 '$id' チェックはその語句を含むコマンドを実行するところだった。
 
-ゲートは実行していない。このチェックは何も検査していないので、この block を失敗したテストと
-読まないこと。プロファイルが自己矛盾しているか、禁じられたことをしないコマンドがこのチェックに要る。"
+ゲートはこのコマンドを実行していない。このチェックは何も検査していないので、テストが失敗したと
+受け取らないこと。プロファイルの記述が矛盾しているか、このチェックのコマンドを、禁じられたことをしないものに変える必要がある。"
     } > "$work.fail"
     break
   fi
@@ -793,9 +793,9 @@ while IFS=$'\t' read -r id secs mutates pathspec cmd; do
     { printf '%s\n%s\n%s\n' "$id" "$cmd" "mutated"
       printf '%s' "'$id' チェックが実行中に作業ツリーを変更した。
 
-成功しているので壊れてはいない。ただし、終えようとしていたファイルは自分が書いたファイルではない。
+成功しているので壊れてはいない。ただし、いまのファイルの内容は、自分が書いた時のままではない。
 加えられた変更を確認してから、もう一度ターンを終えること。直すものが残っていなければ、この
-チェックは通り、ゲートは退く。
+チェックは通り、ゲートはもう止めない。
 
 現在の作業ツリー:
 $(tree_fingerprint)
@@ -826,7 +826,7 @@ if [[ -f "$work.fail" ]]; then
     # 終わっていないチェックを失敗と記録しないよう、理由を分ける。
     failed_kind="timeout"
     failed_out="ゲートがこのチェックを止めた。${secs}s でタイムアウトした。
-コードが正しいかについては何も言っていない。ゲートが予算内に検査を終えられなかったことだけを示す。
+コードが正しいかどうかは分からない。ゲートが制限時間内に検査を終えられなかったことだけを示す。
 プロファイルでこのチェックの 'timeout' を上げるか、チェックを速くすること。
 
 止める前に取れた出力:
@@ -838,16 +838,16 @@ fi
 if [[ -z "$failed_id" && -n "$unrun" ]]; then
   failed_id="gate-budget"
   failed_kind="timeout"
-  failed_cmd="（ゲートが全体の予算を使い切った）"
+  failed_cmd="（チェック全体の制限時間を使い切った）"
   failed_code="-"
   failed_out="次のゲートのチェックは実行していない: $unrun
 
-ゲートがターン終了ごとに使うのは最大 ${budget_total}s（timeout_total）。エージェント自身の hook
-タイムアウトで殺されると非ブロックで終わり、このターンが緑に見えたまま終わるので、その前に
-チェックを始めるのをやめた。
+ゲートがターン終了ごとに使える時間は最大 ${budget_total}s（timeout_total）。エージェント側の hook の
+タイムアウトで強制終了されると、ターンは止まらず、チェックが通ったように見えたまま終わる。それを避けるため、
+残りのチェックを始めなかった。
 
-プロファイルの 'timeout_total' を上げるか、scope: changed でチェックを絞るか、遅いものを
-ゲートから外すこと。"
+プロファイルの 'timeout_total' を上げるか、scope: changed でチェックを絞るか、遅いチェックを
+ゲートの対象から外すこと。"
 fi
 
 # ファイルが変わったのに受け持つチェックが 1 つも無ければ止める。`paths` で全部外れた時に緑と言わないため。
@@ -856,17 +856,17 @@ fi
 if (( ! auto_only )) && [[ -z "$failed_id" && "$gate_ran" == "0" && -n "${changed_root//$'\n'/}" ]]; then
   failed_id="gate-nothing-ran"
   failed_kind="not_checked"
-  failed_cmd="（変更されたファイルを受け持つゲートのチェックが無い）"
+  failed_cmd="（変更されたファイルを対象にするゲートのチェックが無い）"
   failed_code="-"
-  failed_out="宣言した paths が変わっていないため飛ばした: ${gate_skipped:-（なし）}
+  failed_out="paths に当てはまる変更が無いので飛ばしたチェック: ${gate_skipped:-（なし）}
 
 変更されたファイル: $(printf '%s' "$changed_root" | tr '\n' ' ')
 
-何も検査していない。これは通過ではない。実行しなかったチェックは、変更されたコードについて何も
-言わない。チェックに path が足りないか、path にチェックが足りない。
+何も検査していないので、チェックが通ったことにはならない。既存のチェックの paths に
+変更されたファイルが含まれていないか、変更されたファイルを対象にするチェックが無い。
 
-この block を消さず、プロファイルを直すこと。「ゲートを速くした」と「ゲートを黙らせた」を
-分けているのはこの block だけ。"
+この停止の仕組みを消すのではなく、プロファイルを直すこと。これが無いと、チェックを絞って速くしたのか、
+何も検査しなくなったのかを見分けられない。"
 fi
 
 # --- 委任したチェック
@@ -906,7 +906,14 @@ fi
 if (( GATE_DRY )); then
   write_gate_report
   if [[ -z "$failed_id" ]]; then
-    printf 'gate: all gating checks green (%s)\n' "$gate_repo_root"
+    if (( gate_ran == 0 )); then
+      printf 'gate: no gating checks ran (%s)\n' "$gate_repo_root"
+    elif [[ -n "$gate_skipped" ]]; then
+      printf 'gate: %s check(s) green, others skipped (%s)\n' "$gate_ran" "$gate_repo_root"
+    else
+      printf 'gate: all gating checks green (%s)\n' "$gate_repo_root"
+    fi
+    [[ -z "$gate_skipped" ]] || printf '  skipped : %s\n' "$gate_skipped"
     exit 0
   fi
   {
@@ -976,11 +983,11 @@ if (( attempts >= max_attempts )); then
     echo
     echo "$failed_detail"
     echo
-    echo "このゲートはこれから開き、このチェックではもう止めない。"
-    echo "作業は検証されていない。完了と説明しない、通過として commit しない、緑と称して PR を"
-    echo "出さないこと。何がまだ赤で、何を直せなかったかをはっきり伝えること。"
+    echo "このゲートは、これ以降はこのチェックでターンを止めない。"
+    echo "作業は検証されていない。完了と説明しない、チェックが通ったものとして commit しない、チェックが通ったと書いて PR を"
+    echo "出さないこと。どのチェックがまだ失敗していて、何を直せなかったかをはっきり伝えること。"
     echo
-    echo "$state_dir/VERDICT に記録した。ゲートを掛け直すと試行回数はやり直しになる。"
+    echo "$state_dir/VERDICT に記録した。ゲートを有効にし直すと、試行回数は 0 から数え直す。"
   )"
 
   # block() を通すと再入時に解放され、諦めたことがモデルに届かない。必ず exit 2 で終える。
@@ -999,15 +1006,15 @@ block "$(
   if (( attempts >= 2 )); then
     echo "'$failed_id' チェックが $attempts 回連続で失敗した（試行 ${attempts} / ${max_attempts}）。"
     echo
-    echo "継ぎはぎをやめること。試すたびに失敗したやり方がこのコンテキストに積もり、次が成功しにくく"
-    echo "なる。試したことと失敗した理由を書き出し、/clear してから、その知見をプロンプトに織り込んで"
+    echo "その場しのぎの修正を重ねないこと。失敗した試みがコンテキストに溜まるほど、次の修正が成功しにくく"
+    echo "なる。試したことと失敗した理由を書き出し、/clear してから、その内容をプロンプトに書いて"
     echo "やり直すこと。"
   else
-    echo "終われない: '$failed_id' チェックが失敗している（試行 ${attempts} / ${max_attempts}）。"
+    echo "ターンを終えられない: '$failed_id' チェックが失敗している（試行 ${attempts} / ${max_attempts}）。"
   fi
   echo
-  echo "$max_attempts 回に達するとこのゲートは止めるのをやめ、諦めたことを記録する。ひとりでに緑に"
-  echo "なることはない。"
+  echo "$max_attempts 回に達するとこのゲートは止めるのをやめ、諦めたことを記録する。"
+  echo "そうなっても、チェックが通ったことにはならない。"
   echo
   echo "$failed_detail"
 )" "$failed_id"

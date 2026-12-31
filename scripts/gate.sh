@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# 検証ゲートを掛ける・外す。
+# 検証ゲートを有効・無効にする。
 #
-#   gate.sh arm [dir]            このリポジトリのセッションを、チェックが通るまで止める
-#   gate.sh arm --auto <session> [dir]  編集したセッションにだけ掛ける。編集後の hook が呼ぶ
-#   gate.sh disarm [dir]         止めるのをやめる
-#   gate.sh record <check> [dir] 委任したチェックをユーザーが実行したと記録する
-#   gate.sh status [dir]         掛かっているか、アイドル時間、記録済みの内容
-#   gate.sh status --json [dir]  同じ内容を、テストや他のスクリプト向けに出す
+#   gate.sh arm [dir]            ゲートを有効にする。チェックが通るまで、このリポジトリのセッションの終了を止める
+#   gate.sh arm --auto <session> [dir]  編集したセッションだけを対象に有効にする。編集後の hook が呼ぶ
+#   gate.sh disarm [dir]         ゲートを無効にする
+#   gate.sh record <check> [dir] エージェントが実行できないチェックを、ユーザーが実行したと記録する
+#   gate.sh status [dir]         ゲートが有効か、最後のターンからの時間、記録済みのチェックを表示する
+#   gate.sh status --json [dir]  同じ内容を、テストや他のスクリプト向けに JSON で出す
 #   gate.sh profile [dir]        origin に一致するプロファイルのパスを出す。一致しなければ空
 #   gate.sh verify [--json] [dir] ターンを終えずに、このリポジトリのゲートのチェックをいま実行する
-#   gate.sh gc                   終わったセッションが掛けたまま残したゲートを回収する
+#   gate.sh gc                   セッションが終わった後も有効なまま残っているゲートを無効にする
 #
-# 掛けるのは /da-verify（手動）と編集後の hook（自動）。番兵にはリポジトリのルートを書き、hook はその中身で
+# 有効にするのは /da-verify（手動）と編集後の hook（自動）。番兵（ACTIVE ファイル）にはリポジトリのルートを書き、hook はその中身で
 # 照合する。ディレクトリ名で照合すると、2 つの実装の slug がずれた時に黙って別の場所を見る。
 
 set -uo pipefail
@@ -139,9 +139,9 @@ gate_expire() { # <armed-dir> <idle-seconds>
   ttl="$(gate_ttl_seconds)"
   [[ -n "$root" ]] && printf '%s' "$root" > "$d/ROOT" 2>/dev/null
   gate_write_verdict "$d" expired - 0 - - - \
-"アイドル $(( idle / 3600 ))h のため回収（ttl $(( ttl / 3600 ))h）。ゲートを掛けたセッションが、
-解除せずに終わった。この verdict は何も検査していない。ゲートが止めるのをやめたことだけを
-記録しており、作業が検証済みだとは言っていない。"
+"最後のターンから $(( idle / 3600 ))h 経ったので、ゲートを自動で無効にした（期限 $(( ttl / 3600 ))h）。
+ゲートを有効にしたセッションが、無効にせずに終わった。この記録はチェックの結果ではなく、
+ゲートが止めるのをやめたことだけを示す。作業が検証済みという意味ではない。"
   rm -f "$d/ACTIVE" "$d/AUTO" "$d/BASE"
   printf '%s' "$root"
 }
@@ -231,7 +231,7 @@ warn_if_no_profile() {
   remote="$(git -C "$root" remote get-url origin 2>/dev/null || true)"
   profiles="$(profile_directory)"
   if [[ -z "$remote" ]]; then
-    echo "  warning: git remote が無く、プロファイルを照合できない。ゲートは黙って通す。"
+    echo "  warning: git remote が無く、プロファイルを照合できない。ゲートは何も検査せずに通す。"
     return
   fi
   hit="$(matching_profile "$profiles" "$remote")"
@@ -240,8 +240,8 @@ warn_if_no_profile() {
   else
     echo
     echo "  WARNING: $remote に一致するプロファイルが無い"
-    echo "  ゲートは掛かったが実行するコマンドが無く、毎ターン黙って通す。"
-    echo "  頼る前に $profiles/<name>.json を書くこと。/da-verify が手順を案内する。"
+    echo "  ゲートは有効になったが、実行するコマンドが無いので、毎ターン何も検査せずに通す。"
+    echo "  検査させるには、先に $profiles/<name>.json を書くこと。/da-verify が手順を案内する。"
   fi
 }
 
@@ -251,13 +251,13 @@ report_prior_verdict() { # <dir holding VERDICT>
   [[ -f "$d/VERDICT" ]] || return 1
   mv -f "$d/VERDICT" "$d/VERDICT.prev" 2>/dev/null || return 1
   echo
-  echo "  NOTE: ここのゲートは解除ではなく verdict で終わっている:"
+  echo "  NOTE: 前回のゲートは、disarm ではなく、次の理由で終わっている:"
   printf '    reason  %s\n' "$(sed -n 2p "$d/VERDICT.prev" 2>/dev/null)"
   printf '    check   %s\n' "$(sed -n 3p "$d/VERDICT.prev" 2>/dev/null)"
   printf '    at      %s（%s 回試行後）\n' \
     "$(sed -n 1p "$d/VERDICT.prev" 2>/dev/null)" "$(sed -n 4p "$d/VERDICT.prev" 2>/dev/null)"
   echo "  その作業は検証されていない。完了扱いにする前に $d/VERDICT.prev を読むこと。"
-  echo "  試行回数はここからやり直し。"
+  echo "  試行回数は 0 から数え直す。"
   return 0
 }
 
@@ -269,7 +269,7 @@ legacy_unverified_dir() {
 report_legacy_unverified() {
   local legacy
   if legacy="$(legacy_unverified_dir "$1")"; then
-    printf '  未検証（作業ツリーの帰属不明）: %s\n' "$legacy"
+    printf '  未検証（どの作業ツリーの記録か分からない）: %s\n' "$legacy"
   fi
 }
 
@@ -312,8 +312,8 @@ cmd_arm_auto() { # <session> [dir]
   git -C "$root" rev-parse --verify --quiet HEAD > "$dir/BASE" || rm -f "$dir/BASE"
   # ACTIVE は最後。AUTO より先に見えると、手動のゲートとして全セッションを止める。
   printf '%s\n' "$session" >> "$dir/AUTO"
-  printf '%s' "$root" > "$dir/ACTIVE" || die "番兵を書き込めなかった"
-  gate_trace "auto-arm" "$root" "編集を受けて自動で掛けた"
+  printf '%s' "$root" > "$dir/ACTIVE" || die "$dir/ACTIVE を書き込めなかった"
+  gate_trace "auto-arm" "$root" "編集を受けて、ゲートを自動で有効にした"
 }
 
 cmd_arm() {
@@ -324,9 +324,9 @@ cmd_arm() {
     # メインのチェックアウトから継いだ場合もここに来るので、この作業ツリーのカウンタの置き場を用意する。
     state="$(state_dir_for "$dir" "$root")"
     mkdir -p "$state" 2>/dev/null || true
-    gate_trace "gate.sh" "$root" "arm を要求されたが既に掛かっている"
+    gate_trace "gate.sh" "$root" "arm を要求されたが、ゲートは既に有効"
     echo "already armed: $dir"
-    [[ -e "$dir/AUTO" ]] && { rm -f "$dir/AUTO"; echo "  自動のゲートを手動に切り替えた。/da-verify が外すまで掛かり続ける"; }
+    [[ -e "$dir/AUTO" ]] && { rm -f "$dir/AUTO"; echo "  自動のゲートを手動に切り替えた。/da-verify が無効にするまで、有効なまま残る"; }
     report_legacy_unverified "$dir"
     # 諦めたゲートが再び止められるよう、前の verdict を示して試行回数をやり直す。
     report_prior_verdict "$state" && printf '{}\n' > "$state/attempts.json"
@@ -346,7 +346,7 @@ cmd_arm() {
   fi
   mkdir -p "$dir" || die "$dir を作れなかった"
   rm -f "$dir/AUTO" "$dir/BASE"
-  printf '%s' "$root" > "$dir/ACTIVE" || die "番兵を書き込めなかった"
+  printf '%s' "$root" > "$dir/ACTIVE" || die "$dir/ACTIVE を書き込めなかった"
   # ROOT は回収後も残し、`status` が前のゲートの持ち主を答えられるようにする。
   if [[ ! -s "$dir/ROOT" || ! -d "$dir/wt/main" ]]; then
     printf '%s' "$root" > "$dir/ROOT"
@@ -361,8 +361,8 @@ cmd_arm() {
   echo "armed: $dir"
   report_legacy_unverified "$dir"
   echo "  $(basename "$root") のゲートのチェックが失敗している間、ターンは終わらない"
-  echo "  このリポジトリの worktree も継ぐ。試行回数は worktree ごと"
-  echo "  ここでターンが終わらないまま $(( $(gate_ttl_seconds) / 3600 ))h 経つと自動で回収する"
+  echo "  このリポジトリの worktree にも適用する。試行回数は worktree ごとに数える"
+  echo "  ターンが 1 度も終わらないまま $(( $(gate_ttl_seconds) / 3600 ))h 経つと、ゲートは自動で無効になる"
   # 前の verdict は、期限切れなら番兵の隣、諦めたなら作業ツリーのカウンタの隣にある。
   report_prior_verdict "$dir"   || true
   report_prior_verdict "$state" || true
@@ -392,7 +392,7 @@ cmd_disarm() {
       for child in "$dir"/wt/*; do
         [[ "$child" -ef "$dir/wt/main" ]] || rm -rf -- "$child" || exit 1
       done
-    ) || die "作業ツリーの状態を解除できなかった"
+    ) || die "作業ツリーごとのゲートの記録を削除できなかった"
     report_legacy_unverified "$dir"
   else
     rm -rf "$dir/wt"
@@ -401,7 +401,7 @@ cmd_disarm() {
   rm -rf "$dir/primary" "$dir/linked"
   rm -f "$dir/attempts.json" "$dir/delegated.json"   # worktree 対応前の配置
   rmdir "$dir" 2>/dev/null || true
-  gate_trace "gate.sh" "$root" "意図して解除した"
+  gate_trace "gate.sh" "$root" "disarm でゲートを無効にした"
   echo "disarmed: $dir"
 }
 
@@ -415,26 +415,26 @@ cmd_gc() {
     if [[ -z "$idle" ]]; then
       # heartbeat が無ければ古いとみなさず、ここから数え始める。
       gate_touch_heartbeat "$dir"
-      echo "clock started: $(cat "$f" 2>/dev/null)（いままで heartbeat の記録なし）"
+      echo "clock started: $(cat "$f" 2>/dev/null)（heartbeat の記録が無かったので、いまから時間を測る）"
       found=1
       continue
     fi
     if (( idle > ttl )); then
       root="$(gate_expire "$dir" "$idle")"
       gate_log_verdict "${root:-$dir}" expired "アイドル $(( idle / 3600 ))h、gc が回収"
-      echo "reclaimed: ${root:-$dir}（アイドル $(( idle / 3600 ))h、ttl $(( ttl / 3600 ))h）"
+      echo "reclaimed: ${root:-$dir}（最後のターンから $(( idle / 3600 ))h、期限 $(( ttl / 3600 ))h）"
       found=1
     fi
   done
-  (( found )) || echo "回収するものはない（$(( ttl / 3600 ))h を超えてアイドルのゲートは無い）"
+  (( found )) || echo "無効にするゲートは無い（最後のターンから $(( ttl / 3600 ))h を超えたゲートは無い）"
 }
 
 cmd_record() {
   local check="${1:-}"
-  [[ -n "$check" ]] || die "record にはチェック ID が要る"
+  [[ -n "$check" ]] || die "記録するチェックの ID を指定すること: gate.sh record <check> [dir]"
   local root; root="$(repo_root "${2:-}")"
   local dir state
-  dir="$(find_armed "$root")" || die "ゲートが掛かっておらず、記録する先が無い。
+  dir="$(find_armed "$root")" || die "ゲートが有効でないので、記録する先が無い。
 先に 'gate.sh arm' を実行するか、/da-verify に任せること。"
   # 委任の結果は、この作業ツリーだけの証拠。
   state="$(state_dir_for "$dir" "$root")"
@@ -509,9 +509,9 @@ cmd_status() {
   state="$(state_dir_for "$dir" "$root")"
   report_legacy_unverified "$dir"
   echo "armed      $dir"
-  [[ -e "$dir/AUTO" ]] && echo "  mode     自動（この作業ツリーを編集したセッションだけ。緑になれば外れる）"
+  [[ -e "$dir/AUTO" ]] && echo "  mode     自動（この作業ツリーを編集したセッションだけが対象。チェックが通れば無効になる）"
   echo "  repo     $root"
-  echo "  idle     $(idle_hours "$dir")（$(( $(gate_ttl_seconds) / 3600 ))h を超えると回収）"
+  echo "  idle     $(idle_hours "$dir")（$(( $(gate_ttl_seconds) / 3600 ))h を超えると自動で無効になる）"
   if [[ -f "$dir/VERDICT" ]]; then
     echo "  GAVE UP  $(sed -n 2p "$dir/VERDICT" 2>/dev/null)。$(sed -n 3p "$dir/VERDICT" 2>/dev/null) を $(sed -n 4p "$dir/VERDICT" 2>/dev/null) 回試して諦めた"
     echo "           このゲートはもう止めない。$dir/VERDICT を参照"
