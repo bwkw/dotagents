@@ -39,6 +39,7 @@ PR なら 1 行目を `gh pr view <PR_URL> --json title,body,files,commits` に�
 - **あるべき形**は設計でも差分でも最初に `${CLAUDE_SKILL_DIR}/reference/ideal-form.md` に従って書く。決まりは1つずつ `${CLAUDE_SKILL_DIR}/reference/formal-methods.md` の「使う条件」と照らし、当たるものは**必ず**その手段で確かめて「決まりの確かめ方」の表を残す。いつ確かめるかは、設計と差分それぞれの手順が決める。
 - **設計**は `${CLAUDE_SKILL_DIR}/reference/design.md` の手順で進める。仕様の規約は `${CLAUDE_SKILL_DIR}/reference/spec-system.md` に従い、`spec_system` の validator は、禁止コマンドに該当しないことを確かめてから実行する。不可逆になる瞬間と移行順を示し、必ず **🧱 Landing plan** にリリース単位（別々に出せる変更）ごとの **What gates it**（出してよいと判断する確認方法）を含める。`${CLAUDE_SKILL_DIR}/reference/gaps-between-states.md` の「使う条件」に当たれば、状態と状態の「あいだ」（画面で見てから確定するまで、送ってから応答が返るまでなど）ごとの判断を確かめる。
 - **差分・PR** は `${CLAUDE_SKILL_DIR}/reference/diff.md` の手順で進める。意図、対象 head、担当する層と差分の行数を確かめ、下の分担条件を適用する。
+- **速さ・処理量・資源使用量の改善**をうたう変更は、`${CLAUDE_SKILL_DIR}/reference/performance.md` に従い、その主張を測って確かめる。
 - **設計と差分の両方**を指定されたら両方の手順を使う。設計の約束・「あいだ」の判断・リリース単位の条件ごとに、実装側の該当箇所と確認結果を対応づける。所見の重複はまとめ、設計では想定できても現時点の実装で確かめられなかった点を明記する。
 
 ## 手順
