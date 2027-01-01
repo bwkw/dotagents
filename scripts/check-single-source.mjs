@@ -25,7 +25,7 @@ const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '--'
   .sort()
 
 const squash = (s) => s.replace(/<!--.*?-->|\]\([^)]*\)|https?:\/\/\S+|\$\{CLAUDE_SKILL_DIR\}\/reference\//g, '').replace(/[\s*`>#|[\]_-]/g, '')
-const prose = (s) => squash(s.replace(/`[^`]*`/g, '')) // 同じファイル名やコマンドを挙げただけの文は写しではない
+const prose = (s) => squash(s.replace(/`[^`]*`|\[[^\]]*\]\(https?:[^)]*\)/g, '')) // 同じファイル名・コマンド・出典を挙げただけの文は写しではない
 const units = []
 const copies = new Map()
 const owns = []
