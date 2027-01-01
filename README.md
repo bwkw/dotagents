@@ -54,7 +54,7 @@ npx skills@1.7.4 add getsentry/skills -g -a claude-code -a cursor -s find-bugs
 | 設計の判断を記録する | `da-adr` | 「この決定を ADR にして」 |
 | PR の本文やレビュー依頼を書く | `da-pr` | 「PR の説明を書いて」 |
 
-労務・勤怠・給与の機能では、`da-plan`・`da-implement`・`da-review` が国ごとの決まりを集めた `x-domain-labor-payroll` を先に読みます。自分の製品で決めていることは `profiles/labor-payroll.md` に「軸・決めていること・読むもの」の表で書きます。このファイルは Git の対象外です。
+人事の機能では、`da-plan`・`da-implement`・`da-review` が、国ごとの決まりを集めた業務知識のスキルを先に読みます。労働時間と給与は `x-domain-labor-payroll`、入社・退職・社会保険の手続きは `x-domain-employment-procedures` です。自分の製品で決めていることは `profiles/labor-payroll.md` と `profiles/employment-procedures.md` に「軸・決めていること・読むもの」の表で書きます。どちらも Git の対象外です。
 
 操作の説明動画も作れます。「この機能を CS に説明する動画を作って」のように依頼してください。
 

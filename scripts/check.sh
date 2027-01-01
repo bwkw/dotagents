@@ -96,7 +96,7 @@ step "スキルの lint（不変条件、予算、エージェント、上書き
 step "操作順の探索が反例と未完了を成功にしない" node scripts/test-explore-states.mjs
 step "同じ決まりが 2 つのファイルに無い" node scripts/check-single-source.mjs
 step "決まりの重複の検査が、違反を見逃さない" node scripts/test-single-source.mjs
-step "労務・給与の知識が、国ごとに同じ軸と出典を持つ" node scripts/test-domain-labor-payroll.mjs
+step "業務知識が、国ごとに同じ軸と出典を持つ" node scripts/test-domain-knowledge.mjs
 step "da-review の概要出力の契約" ./scripts/test-da-review-all-overview.sh
 step "x-present が壊れたシナリオを撮影前に弾く" ./scripts/test-da-demo-video.sh
 step "x-present が壊れた定義と文字のあふれを弾く" ./scripts/test-da-adr-figure.sh
