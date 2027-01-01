@@ -24,16 +24,6 @@ curl -fLsS https://raw.githubusercontent.com/nanaism/yomiyasu/f0b626fd7f7a4d466e
 ```bash
 # 用語をそろえる
 npx skills@1.7.4 add https://github.com/mattpocock/skills/tree/5beb35b040e3de97e54fa9e386d7e42d15c295c2 -g -a claude-code -a cursor -s domain-modeling
-
-# 操作できる構成図
-npx skills@1.7.4 add https://github.com/tt-a1i/archify/tree/v3.2.0 -g -a claude-code -a cursor -s archify
-
-# モデル検査の結果を状態図にする
-npx skills@1.7.4 add https://github.com/cursor/plugins/tree/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack -g -a claude-code -a cursor -s statechart
-# -s で選んだスキルには含まれない、上流の pstack/ 直下の LICENSE も保存する
-mkdir -p ~/.agents/.skill-licenses/cursor-plugins-pstack
-curl -fLsS https://raw.githubusercontent.com/cursor/plugins/bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7/pstack/LICENSE \
-  -o ~/.agents/.skill-licenses/cursor-plugins-pstack/LICENSE
 ```
 
 ## 外部スキルを足す基準と外す基準
@@ -43,4 +33,4 @@ curl -fLsS https://raw.githubusercontent.com/cursor/plugins/bf0c7cd80abdbf7fe47b
 3. インストールする前に、本文と付属スクリプトを読み、外部への通信・認証情報の読み取り・他のファイルの書き換えがないかを確かめる。バージョンは固定する。
 4. 3 か月使わず、自作スキルからも、残す上流スキルからも呼ばれないものはアンインストールする。`executing-plans` のように、別の上流スキルが無いと動かないものがあるので、アンインストールした後に `verify-skills.sh` を通す。その時は `~/.agents/skills/` の実体も消す。
 
-これまでの採否と理由は[決定の記録](decisions.md)の 10・42〜44・49・55 にある。
+これまでの採否と理由は[決定の記録](decisions.md)の 10・42〜44・49・55・68 にある。

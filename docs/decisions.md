@@ -55,7 +55,7 @@
 
 ## 10. 上流スキルは既知の保守者から直接入れる（2026-07-29）
 
-- 名指ししたリポジトリからだけ入れ、レジストリの検索結果からは入れない。`npx skills` は版を固定し、`update` の直後に `skill-scanner` を回す。
+- 名指ししたリポジトリからだけ入れ、レジストリの検索結果からは入れない。`npx skills` は版を固定し、`update` の直後に差分を読む。`skill-scanner` での走査は決定 68 でやめた。
 - 理由: 報告された攻撃は公開レジストリで起きていた。`npx skills` は権限付きで動く。`skillFolderHash` は版を固定せず、上流スキルは CI の対象外である。
 - `_shared/` へのリンクは `skill-scanner` の走査で critical と報告されるが、受け入れる。リンク先は `verify-skills.sh` が固定する。コピーに戻すと、共有した規則が届かなくなる。
 
@@ -468,6 +468,16 @@
 **代償。** 直す案は、人が国のファイルに反映するまで効かない。
 
 **見直す条件。** 6 か月は目安で、根拠になる実測は無い。6 か月以内の行で古い値が見つかったら短くする。
+
+## 68. 使っていない外部スキルを 17 個外す（2027-01-02）
+
+- 外したもの: `archify`・`benchmark-checklist`・`codebase-design`・`correct`・`create-verification-skill`・`documentation-and-adrs`・`frontend-design`・`improve-codebase-architecture`・`maintain-verification-skill`・`prototype`・`retro`・`sharpen`・`skill-scanner`・`statechart`・`why`・`wizard`・`writing-for-agents`。
+- 選んだ基準: 自作の手順が必須としておらず、次のどれかに当たること。一度も使っていない、入れた直後に 1 回だけ使った、4 か月以上使っていない。回数は `~/.claude.json` の `skillUsage` で数えた。3 か月を待つ通常の基準より早いが、利用者が片付けると決めた。
+- 手順から任意で呼んでいた 2 つは、試すか前提を確かめた。`archify` は図を作れたが、図は `x-present` で足りている。`statechart` は Java と検査ツールの追加が要り、導入後に一度も動かしていなかった。反例探しは `formal-methods.md` の `explore-states.mjs` が担う。
+- `executing-plans` などの superpowers は、使った回数が少なくても残す。自作の手順か、残すスキルが必須として呼ぶ。
+- 外したスキルの本文を自作の手順と照らし、足りなかった 2 つを既存の手順に足した。性能を比べる時の測り方は `da-verify` の `performance.md`、図で決められない問いに答える試作は `da-plan` に置く。
+- 広げ方: 調査・設計・実装・レビュー・検査の手順は、どの変更でも同じにする。形式検証、性能の計測、試作、業務知識は、手順の中に書いた「使う条件」に当たった時だけ開く。条件は変更の行数で決めない。短い変更でも、金額・期間・権限・順序を扱えば確かめる。
+- 見直す条件: 外したものと同じ作業を、実案件で 2 回以上頼んだ時。その時も、先に既存の手順へ条件つきで足せるかを見る。
 
 ## 失敗から学んだこと
 
