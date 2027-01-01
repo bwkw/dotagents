@@ -32,7 +32,7 @@ cat "${CLAUDE_SKILL_DIR}/reference/ideal-form.md" "${CLAUDE_SKILL_DIR}/reference
 3. 利用経路の実装と、そこを通る既存テストを読む。計画が渡された時は該当箇所から、作業途中なら差分と作業記録から始める。2 で書いた決まりと違う所を挙げる。
 4. `${CLAUDE_SKILL_DIR}/reference/related-scope.md` に従い、影響が届く相手を挙げる。
 
-実装した後は、`formal-methods.md` の手段 D で実際のコードと突き合わせる。実装を終えて仕上げに入る時は `${CLAUDE_SKILL_DIR}/reference/finish.md` を読む。画面や CLI の操作を次の担当者が再現できる手順にする時は `${CLAUDE_SKILL_DIR}/reference/operation.md` を読む。
+実装した後は、`formal-methods.md` の手段 D で実際のコードと突き合わせ、`${CLAUDE_SKILL_DIR}/reference/check-strength.md` の条件に当たれば、検査が不具合を見つけられるかを確かめる。実装を終えて仕上げに入る時は `${CLAUDE_SKILL_DIR}/reference/finish.md` を読む。画面や CLI の操作を次の担当者が再現できる手順にする時は `${CLAUDE_SKILL_DIR}/reference/operation.md` を読む。
 
 ## 手順
 
@@ -42,7 +42,7 @@ cat "${CLAUDE_SKILL_DIR}/reference/ideal-form.md" "${CLAUDE_SKILL_DIR}/reference
 4. 同じ入口で失敗から成功への変化を確かめ、その後、周辺の既存チェックも実行する。プロファイルがある場合、作業中のゲートと完了時の検証は `/da-verify` の規約に従う。
 5. `finish.md` の順に仕上げる。`/da-review` での見直し、画面の操作と撮影、`/da-verify` まで終えてから PR を作る。
 
-**検査の追加・更新だけを頼まれた時**は、既存の検査で検出できるかを先に試す。足りなければ、期待する挙動を固定し、実際の不具合か隔離したコピーに入れた故障で検査が狙いどおり落ちることを確かめる。再実行コマンドと正常版・故障版の観測を残す。現行の製品に不具合があれば再現条件を報告し、製品の修正は依頼に含まれる時だけ行う。
+**検査の追加・更新だけを頼まれた時**は、既存の検査で検出できるかを先に試す。足りなければ、期待する挙動を固定して検査を足し、`check-strength.md` に従って確かめる。現行の製品に不具合があれば再現条件を報告し、製品の修正は依頼に含まれる時だけ行う。
 
 ## 根拠の扱い
 
@@ -50,10 +50,10 @@ cat "${CLAUDE_SKILL_DIR}/reference/ideal-form.md" "${CLAUDE_SKILL_DIR}/reference
 
 ## 完了条件
 
-`finish.md` の順に仕上げを終えている。**報告には、変更の大きさにかかわらず次の 2 つを載せる。**
+`finish.md` の順に仕上げを終えている。**報告には、変更の大きさにかかわらず次を載せる。**
 
 - 「決まりの確かめ方」の表。条件に当たる決まりが無ければ、「対象なし」とその理由の 1 行
-- `finish.md` の「仕上げの記録」の表
+- `finish.md` の「仕上げの記録」の表。`check-strength.md` の条件に当たる変更では、その表も添える
 
 コミット、PR更新、公開は依頼の範囲に従う。
 

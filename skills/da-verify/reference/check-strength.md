@@ -1,0 +1,1 @@
+../../_shared/check-strength.md
