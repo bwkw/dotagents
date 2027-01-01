@@ -332,7 +332,7 @@ write_gate_report() {
   node -e '
     const [out, profile, ran, skipped, changed, passed] = process.argv.slice(1);
     // "<id>:<reason>" の組。ID にコロンが入っても残るよう、最後のコロンで分ける。
-    const skips = skipped.split(" ").filter(Boolean).map((s) => {
+    const skips = skipped.split("\n").filter(Boolean).map((s) => {
       const i = s.lastIndexOf(":");
       return i < 0 ? { id: s, reason: "unknown" } : { id: s.slice(0, i), reason: s.slice(i + 1) };
     });
@@ -342,7 +342,7 @@ write_gate_report() {
       ran: Number(ran),
       checked: Number(ran) > 0,
       skipped: skips,
-      passed: passed.split(" ").filter(Boolean),
+      passed: passed.split("\n").filter(Boolean),
     }));
   ' "$DOTAGENTS_GATE_REPORT" "${profile:-}" "${gate_ran:-0}" "${gate_skipped:-}" \
     "$(printf '%s' "${changed_root:-}" | grep -c . || true)" "${gate_passed:-}" 2>/dev/null || true
@@ -686,8 +686,9 @@ case "$max_attempts" in ''|*[!0-9]*|0) max_attempts=3 ;; esac
 
 gate_started="$(date +%s)"
 unrun=""
-# gate_skipped は "<id>:<reason>" の並び。飛ばしたチェックは必ず記録する。
+# gate_skipped は "<id>:<reason>"、gate_passed は ID を 1 行に 1 つ。ID は空白を含みうるので空白で区切らない。飛ばしたチェックは必ず記録する。
 gate_ran=0
+nl=$'\n'
 gate_skipped=""
 gate_passed=""
 
@@ -736,7 +737,7 @@ while IFS=$'\t' read -r id secs mutates pathspec cmd; do
   if [[ -n "$pathspec" ]]; then
     applicable="$(gate_paths_match "$changed_root" "$pathspec")"
     if [[ -z "$applicable" ]]; then
-      gate_skipped="${gate_skipped:+$gate_skipped }$id:paths"
+      gate_skipped="${gate_skipped:+$gate_skipped$nl}$id:paths"
       continue
     fi
   fi
@@ -755,7 +756,7 @@ while IFS=$'\t' read -r id secs mutates pathspec cmd; do
     done <<<"$applicable"
     # 記録しないと、何も検査していないことが本当の通過と区別できない。
     if [[ -z "${files// /}" ]]; then
-      gate_skipped="${gate_skipped:+$gate_skipped }$id:no_files"
+      gate_skipped="${gate_skipped:+$gate_skipped$nl}$id:no_files"
       continue
     fi
     cmd="${cmd//\{files\}/${files# }}"
@@ -765,7 +766,7 @@ while IFS=$'\t' read -r id secs mutates pathspec cmd; do
   # 始めたチェックは短くしないため、合計は最大でチェック 1 つ分超える。templates/ のタイムアウトはそれを見込む。
   if (( budget_total - ( $(date +%s) - gate_started ) <= 0 )); then
     unrun="${unrun:+$unrun }$id"
-    gate_skipped="${gate_skipped:+$gate_skipped }$id:budget"
+    gate_skipped="${gate_skipped:+$gate_skipped$nl}$id:budget"
     continue
   fi
 
@@ -817,7 +818,7 @@ $out"
     { printf '%s\n%s\n%s\n' "$id" "$cmd" "$code"; printf '%s' "$out"; } > "$work.fail"
     break
   fi
-  gate_passed="${gate_passed:+$gate_passed }$id"
+  gate_passed="${gate_passed:+$gate_passed$nl}$id"
 done < "$work"
 
 if [[ -f "$work.fail" ]]; then
@@ -858,10 +859,11 @@ fi
 # 自動のゲートは一部のチェックしか見ないので、受け持つものが無いのは普通のこと。
 if (( ! auto_only )) && [[ -z "$failed_id" && "$gate_ran" == "0" && -n "${changed_root//$'\n'/}" ]]; then
   failed_id="gate-nothing-ran"
+  skipped_line="${gate_skipped//$nl/, }"
   failed_kind="not_checked"
   failed_cmd="（変更されたファイルを対象にするゲートのチェックが無い）"
   failed_code="-"
-  failed_out="paths に当てはまる変更が無いので飛ばしたチェック: ${gate_skipped:-（なし）}
+  failed_out="paths に当てはまる変更が無いので飛ばしたチェック: ${skipped_line:-（なし）}
 
 変更されたファイル: $(printf '%s' "$changed_root" | tr '\n' ' ')
 
@@ -891,7 +893,7 @@ if (( ! auto_only )) && [[ -z "$failed_id" ]]; then
     # 委任のチェックも `paths` に従う。コマンドは実行していないので `ran` には数えない。
     [[ "$pathspec" == "-" ]] && pathspec=""
     if [[ -n "$pathspec" ]] && [[ -z "$(gate_paths_match "$changed_root" "$pathspec")" ]]; then
-      gate_skipped="${gate_skipped:+$gate_skipped }$id:delegated_paths"
+      gate_skipped="${gate_skipped:+$gate_skipped$nl}$id:delegated_paths"
       continue
     fi
     if ! grep -qs "\"$id\"" "$delegated_file" 2>/dev/null; then
@@ -916,7 +918,7 @@ if (( GATE_DRY )); then
     else
       printf 'gate: all gating checks green (%s)\n' "$gate_repo_root"
     fi
-    [[ -z "$gate_skipped" ]] || printf '  skipped : %s\n' "$gate_skipped"
+    [[ -z "$gate_skipped" ]] || printf '  skipped : %s\n' "${gate_skipped//$nl/, }"
     exit 0
   fi
   {

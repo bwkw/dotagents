@@ -23,6 +23,8 @@ cat "${CLAUDE_SKILL_DIR}/reference/ideal-form.md" "${CLAUDE_SKILL_DIR}/reference
 
 ## 読むファイル
 
+`${CLAUDE_SKILL_DIR}` はこのスキルのディレクトリを指す。変数を展開しないホストでは、この SKILL.md の親ディレクトリから解決する。 <!-- dotagents:copy skill-dir -->
+
 次の順に開く。
 
 1. 依頼、チケット、仕様、対象リポジトリの規約、ファイル名の一覧（`git ls-files`）、コミットの件名を見る。障害なら失敗した時の入力とログも見る。

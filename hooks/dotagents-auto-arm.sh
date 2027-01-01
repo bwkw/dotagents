@@ -9,7 +9,7 @@
 #
 # 作業は決して止めない。掛けられなかった時は trace.log に残す。
 # ponytail: Bash は「書き込みらしいコマンド」の直後に更新時刻が新しいファイルを探すだけ。同じコマンドで
-# commit まで済ませた変更と、ファイルの削除だけの変更は拾えない。漏れが目立つなら PreToolUse で前後を比べる。
+# commit まで済ませた変更、ファイルの削除だけの変更、`$(…)` で作った場所への cd は拾えない。漏れが目立つなら PreToolUse で前後を比べる。
 
 set -uo pipefail
 command -v node >/dev/null 2>&1 || exit 0
@@ -34,14 +34,26 @@ found="$(node -e '
   }
   const quiet = command.replace(/[0-9&]*>\s*(\/dev\/null|&[0-9-])/g, "");
   if (!/>|\b(tee|mv|cp|patch|node|python3?|ruby)\b|\b(sed|perl)\b.*\s-\w*i|\bgit\s+(apply|mv|restore|stash)\b|--(fix|write)\b|:fix\b/.test(quiet)) process.exit(0);
-  try {
-    const git = (...a) => execFileSync("git", ["-C", cwd, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  // 別のリポジトリを `cd <場所> && …` や `git -C <場所> …` で直すことがあるので、その場所も見る。
+  const word = `("[^"]*"|\x27[^\x27]*\x27|(?:\\\\.|[^\\s;&|()])+)`, vars = { ...process.env };
+  const plain = (w) => (w[0] === "\x27" ? w.slice(1, -1) : (w[0] === "\"" ? w.slice(1, -1) : w.replace(/\\(.)/g, "$1"))
+    .replace(/^~(?=\/|$)/, process.env.HOME || "~").replace(/\$\{?(\w+)\}?/g, (_, k) => vars[k] || ""));
+  const dirs = [cwd];
+  for (const m of command.matchAll(new RegExp(`(?:^|[\\s;&|(])(?:(\\w+)=|cd\\s+|git\\s+-C\\s+)${word}`, "g"))) {
+    if (m[1]) vars[m[1]] = plain(m[2]);
+    else dirs.push(path.resolve(cwd, plain(m[2])));
+  }
+  const since = Date.now() - (p.duration_ms == null ? 10000 : Number(p.duration_ms) + 2000), roots = new Set(), hits = [];
+  for (const dir of new Set(dirs)) try {
+    const git = (...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     const root = git("rev-parse", "--show-toplevel").replace(/\n$/, "");
+    if (roots.has(root)) continue;
+    roots.add(root);
     const files = (git("-C", root, "diff", "-z", "--name-only", "HEAD") + git("-C", root, "ls-files", "-z", "-o", "--exclude-standard")).split("\0").filter(Boolean);
-    const since = Date.now() - (p.duration_ms == null ? 10000 : Number(p.duration_ms) + 2000);
     const hit = files.map((f) => path.join(root, f)).find((f) => { try { const s = fs.statSync(f); return Math.max(s.mtimeMs, s.ctimeMs) >= since } catch { return false } });
-    if (hit) done(hit);
+    if (hit) hits.push(hit);
   } catch {}
+  if (hits.length) done(...hits);
 ' 2>/dev/null)"
 [[ -n "$found" ]] || exit 0
 session="$(sed -n 1p <<<"$found")"

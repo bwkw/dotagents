@@ -1006,6 +1006,19 @@ verify --json "$REPO" >/dev/null
 [[ "$(vj passed)" == "first" ]] \
   && ok "verify --json が、失敗の前に通ったチェックだけを passed に出す" || no "   passed=$(vj passed)、期待は first"
 
+# ID は任意の文字列なので、空白で区切ると 1 つのチェックが 2 つに見える。
+rm -rf "$GATE"
+write_profile <<'JSON'
+{ "match": { "remote": "example/scratch" },
+  "checks": [ { "id": "unit test", "cmd": "true", "gate": true, "agent_may_run": true },
+              { "id": "e2e test", "cmd": "true", "paths": ["no-such-dir/**"], "gate": true, "agent_may_run": true } ] }
+JSON
+verify --json "$REPO" >/dev/null
+report="$(cat "$TMP/vout")"
+node -e 'const r = JSON.parse(process.argv[1]);
+  process.exit(JSON.stringify([r.passed, r.skipped]) === JSON.stringify([["unit test"], [{ id: "e2e test", reason: "paths" }]]) ? 0 : 1)' "$report" \
+  && ok "verify --json が、空白を含む ID を 1 つのチェックとして出す" || no "   空白を含む ID が割れた: $report"
+
 # きれいな作業ツリーで、ゲートのチェックが {files} 対象だけ。チェックは飛ばされる。止めはしない
 # （本当に検査するものが無い）が、本物の pass と区別できなければならない。
 rm -rf "$GATE"
