@@ -1,7 +1,7 @@
 ---
 name: da-pr
-description: PR 本文の下書きや更新、Greptile へのレビュー依頼文の一覧・投稿を頼まれた時に使う。本文では変更の結論と確認してほしい箇所を示す。反映は明示された PR と内容に限る。
-argument-hint: "[本文の下書き・更新 | Greptile の依頼文・投稿] [PR の URL または番号]"
+description: PR を作る時（`gh pr create` の前）、PR 本文の下書きや更新、Greptile へのレビュー依頼文の一覧・投稿を頼まれた時に使う。本文では変更の結論と確認してほしい箇所を示す。反映は明示された PR と内容に限る。
+argument-hint: "[PR の作成・本文の下書き・更新 | Greptile の依頼文・投稿] [PR の URL または番号]"
 metadata:
   source: bwkw/dotagents
 ---
@@ -26,7 +26,7 @@ metadata:
 
 | 目的 | この時だけ読むファイル | 出力・操作 |
 |---|---|---|
-| 単一 PR のタイトル・本文を書く、既存本文を更新する | `${CLAUDE_SKILL_DIR}/reference/body.md`、`${CLAUDE_SKILL_DIR}/reference/pr-template.md` | 本文は `pr-template.md` の骨組みに沿って書く。本文だけの更新指示ならタイトルを維持する |
+| PR を作る、単一 PR のタイトル・本文を書く、既存本文を更新する | `${CLAUDE_SKILL_DIR}/reference/body.md`、`${CLAUDE_SKILL_DIR}/reference/pr-template.md` | 本文は `pr-template.md` の骨組みに沿って書く。本文だけの更新指示ならタイトルを維持する |
 | 1 件以上の PR で Greptile に頼むことを決める、依頼文を投稿する | `${CLAUDE_SKILL_DIR}/reference/greptile.md` | PR ごとに優先度と依頼文を示す。投稿指示があれば、指定された PR に 1 コメントずつ投稿する |
 
 ## 根拠の扱い
