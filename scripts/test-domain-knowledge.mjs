@@ -33,8 +33,9 @@ function check(name) {
     for (const [, axis, rest] of found) {
       const cells = rest.split('|').map((cell) => cell.trim());
       assert.equal(cells.length, 3, `${at} ${axis}: 列の数`);
-      const [, source, confidence] = cells;
-      assert(['原文', '公的訳', '公的解説', '二次', '未確認'].includes(confidence), `${at} ${axis}: 確度「${confidence}」`);
+      const [, source, marked] = cells;
+      const confidence = marked.replace(/（\d{4}-\d{2}-\d{2}）$/, ''); // 1 行だけ確かめた日
+      assert(['原文', '公的訳', '公的解説', '二次', '未確認'].includes(confidence), `${at} ${axis}: 確度「${marked}」`);
       if (confidence === '未確認') continue;
       assert(source.includes('](https://'), `${at} ${axis}: 出典が無い`);
       assert.doesNotMatch(rest, /調べていない|読んでいない|確かめていない/, `${at} ${axis}: 未調査が混ざっている`);
