@@ -27,6 +27,7 @@ metadata:
 | 目的 | この時だけ読むファイル | 出力・操作 |
 |---|---|---|
 | PR を作る、単一 PR のタイトル・本文を書く、既存本文を更新する | `${CLAUDE_SKILL_DIR}/reference/body.md`、`${CLAUDE_SKILL_DIR}/reference/pr-template.md` | 本文は `pr-template.md` の骨組みに沿って書く。本文だけの更新指示ならタイトルを維持する |
+| 速さ・処理量・資源使用量の改善を本文に書く、または確かめる | `${CLAUDE_SKILL_DIR}/reference/performance.md` | **測る前に読む。** 測れた差だけを書き、差が測れなければそう書く |
 | 1 件以上の PR で Greptile に頼むことを決める、依頼文を投稿する | `${CLAUDE_SKILL_DIR}/reference/greptile.md` | PR ごとに優先度と依頼文を示す。投稿指示があれば、指定された PR に 1 コメントずつ投稿する |
 
 ## 根拠の扱い
